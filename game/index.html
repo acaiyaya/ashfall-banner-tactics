@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#161211">
+  <title>ASHFALL BANNER</title>
+  <link rel="stylesheet" href="css/board.css">
+  <link rel="stylesheet" href="css/panels.css">
+</head>
+<body>
+  <main class="game-stage">
+    <canvas id="battlefield" width="1280" height="800" tabindex="0"
+      aria-label="Ashfall Banner. Turn-based tactics. Press H for help.">
+      Ashfall Banner requires a browser with Canvas support.
+    </canvas>
+    <p id="game-status" class="screen-reader" role="status" aria-live="polite" aria-atomic="true"></p>
+  </main>
+  <script src="js/terrain-and-maps.js"></script>
+  <script src="js/heroes-and-abilities.js"></script>
+  <script src="js/combat-engine.js"></script>
+  <script src="js/enemy-ai.js"></script>
+  <script src="js/campaign.js"></script>
+  <script src="js/audio-synth.js"></script>
+  <script src="js/render-board.js"></script>
+  <script src="js/input-and-turns.js"></script>
+  <script src="js/shot-scenes.js"></script>
+</body>
+</html>

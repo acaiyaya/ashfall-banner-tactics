@@ -1,0 +1,22 @@
+.game-stage {
+  background: #1b1715;
+  box-shadow: 0 0 0 1px #7b5740, 0 14px 70px #000c;
+}
+
+canvas:focus { outline: none; }
+
+canvas:focus-visible {
+  outline: 2px solid #ffe097;
+  outline-offset: -3px;
+}
+
+.screen-reader {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  clip-path: inset(50%);
+}
