@@ -51,11 +51,11 @@ const heroes = {
 function fixture({
   rows = blankRows, roster = [heroes.knight], spawns = [point(1, 2), point(1, 3)],
   enemies = [{ type: "ember-imp", x: 2, y: 2 }], seed = 1,
-  objective = { type: "rout" }, banner, turnLimit = 24,
+  objective = { type: "rout" }, banner, reinforcements, turnLimit = 24, difficulty, battleIndex,
 } = {}) {
   return Combat.createBattle({
-    map: { rows, heroSpawns: spawns.slice(0, roster.length), enemyPlacements: enemies, objective, banner, turnLimit },
-    heroes: roster, seed,
+    map: { rows, heroSpawns: spawns.slice(0, roster.length), enemyPlacements: enemies, objective, banner, reinforcements, turnLimit },
+    heroes: roster, seed, difficulty, battleIndex,
   });
 }
 
@@ -629,6 +629,167 @@ test("enemy target priority, ranged spacing, fire retreat, rally, and read-only 
   deep(Combat.validateState(rally), []);
 });
 
+test("threat range projects a move and attack without mutating the battle", () => {
+  const state = fixture({
+    rows: Array.from({ length: 11 }, () => ".......#............"),
+    spawns: [point(16, 1)], enemies: [{ type: "fire-hound", x: 1, y: 2 }],
+  });
+  const before = Combat.serializeBattle(state);
+  const threat = AI.computeThreatRange(state);
+  ok(threat instanceof Set);
+  ok(threat.has("5,2"), "A hound can move into melee range before striking.");
+  ok(!threat.has("8,2"), "A continuous wall blocks movement and attacks.");
+  ok(!threat.has("1,10"), "Distant ground on the same side of the wall is outside threat range.");
+  ok(!threat.has("7,2"), "An impassable wall is outside threat range.");
+  equals(Combat.serializeBattle(state), before);
+  defeat(enemy(state));
+  deep(AI.computeThreatRange(state), new Set());
+});
+
+test("ranged threat respects minimum range, sight lines, stun, and remaining AP", () => {
+  const state = fixture({ rows: ["..........", "....#.....", ".........."], spawns: [point(0, 2)],
+    enemies: [{ type: "cinder-archer", x: 2, y: 1 }] });
+  const archer = enemy(state);
+  archer.move = 0;
+  const threat = AI.computeThreatRange(state);
+  ok(!threat.has("3,1"));
+  ok(!threat.has("5,1"));
+  ok(!threat.has("2,2") && threat.has("0,1"));
+  archer.status.stun = 1;
+  deep(AI.computeThreatRange(state), new Set());
+  archer.status.stun = 0;
+  archer.move = 4;
+  Combat.startSideTurn(state, "enemy");
+  archer.ap = 1;
+  deep(AI.computeThreatRange(state), threat);
+});
+
+test("battle difficulty changes enemy stats and preserves baseline heroes and enemies", () => {
+  const options = { mapId: "cinderford", seed: 49 };
+  const standard = Combat.createBattle(options);
+  deep(standard, Combat.createBattle({ ...options, difficulty: "standard", battleIndex: 1 }));
+  const story = Combat.createBattle({ ...options, difficulty: "story" });
+  const iron = Combat.createBattle({ ...options, difficulty: "iron" });
+  for (const baseline of standard.units) {
+    const easier = story.units.find(unit => unit.id === baseline.id);
+    const harder = iron.units.find(unit => unit.id === baseline.id);
+    if (baseline.side === "player") {
+      deep(easier, baseline);
+      deep(harder, baseline);
+      continue;
+    }
+    const base = Roster.ENEMY_TYPES[baseline.type];
+    deep([baseline.hp, baseline.maxHp, baseline.damage, baseline.accuracy, baseline.armor],
+      [base.hp, base.hp, base.damage, 0, base.armor]);
+    deep([easier.hp, easier.maxHp, easier.damage, easier.accuracy, easier.armor],
+      [baseline.hp - 2, baseline.maxHp - 2, baseline.damage - 1, baseline.accuracy, baseline.armor]);
+    deep([harder.hp, harder.maxHp, harder.damage, harder.accuracy, harder.armor],
+      [baseline.hp + 3, baseline.maxHp + 3, baseline.damage + 1, baseline.accuracy + 5, baseline.armor]);
+  }
+  const weak = fixture({ difficulty: "story", enemies: [{ x: 2, y: 2,
+    type: { ...Roster.ENEMY_TYPES["fire-hound"], hp: 7, damage: 2 } }] });
+  deep([enemy(weak).hp, enemy(weak).maxHp, enemy(weak).damage], [6, 6, 2]);
+});
+
+test("battle indices add tiered HP and heavy armor, including after serialization", () => {
+  const options = { mapId: "kiln-of-crowns", seed: 19, difficulty: "iron" };
+  const baseline = Combat.createBattle(options);
+  for (const [battleIndex, hp, armor] of [[4, 0, 0], [5, 1, 0], [8, 1, 0], [9, 2, 1], [12, 2, 1]]) {
+    const scaled = Combat.createBattle({ ...options, battleIndex });
+    const restored = Combat.deserializeBattle(Combat.serializeBattle(scaled));
+    deep(restored, scaled);
+    for (const unit of restored.units.filter(unit => unit.side === "enemy")) {
+      const original = baseline.units.find(entry => entry.id === unit.id);
+      const heavy = ["ember-captain", "slag-brute"].includes(unit.type);
+      deep([unit.hp, unit.maxHp, unit.damage, unit.accuracy, unit.armor],
+        [original.hp + hp, original.maxHp + hp, original.damage, original.accuracy, original.armor + (heavy ? armor : 0)]);
+    }
+  }
+});
+
+test("campaign waves arrive once on their player turn, relocate blocked spawns, and use battle scaling", () => {
+  const waves = [["cinderford", 3, 2], ["standard-of-embers", 3, 2], ["black-coal-shrine", 4, 3], ["widows-pyre", 4, 3]];
+  deep(Terrain.CAMPAIGN_MAPS.filter(map => map.reinforcements).map(map => map.id), waves.map(([id]) => id));
+  for (const [mapId, turn, count] of waves) {
+    const battleIndex = Terrain.CAMPAIGN_MAPS.findIndex(map => map.id === mapId) + 1;
+    const state = Combat.createBattle({ mapId, difficulty: "iron", battleIndex });
+    const [wave] = state.map.reinforcements;
+    equals(wave.turn, turn);
+    equals(wave.placements.length, count);
+    ok(Campaign.CAMPAIGN[battleIndex - 1].objectiveText.includes("reinforcements arrive on turn " + turn));
+    for (const { x, y } of wave.placements) {
+      ok(x === 0 || y === 0 || x === state.map.width - 1 || y === state.map.height - 1);
+      ok(Terrain.isPassable(state.map, x, y));
+    }
+    const startCount = state.units.length;
+    const [blocked, ...open] = wave.placements;
+    Object.assign(player(state), point(blocked.x, blocked.y));
+    for (let round = 1; round < turn; round++) {
+      const enemyEvents = Combat.startSideTurn(state, "enemy");
+      equals(state.units.length, startCount);
+      ok(!enemyEvents.some(event => event.status === "reinforcement"));
+      const playerEvents = Combat.startSideTurn(state, "player");
+      equals(playerEvents.filter(event => event.status === "reinforcement").length, Number(round + 1 === turn));
+    }
+    const arrivals = state.units.slice(startCount);
+    equals(state.turn, turn);
+    equals(arrivals.length, count);
+    equals(Combat.manhattan(arrivals[0].x, arrivals[0].y, blocked.x, blocked.y), 1);
+    deep(arrivals.slice(1).map(unit => point(unit.x, unit.y)), open.map(tile => point(tile.x, tile.y)));
+    equals(new Set(state.units.map(unit => unit.x + "," + unit.y)).size, state.units.length);
+    equals(state.log.filter(event => event.type === "status" && event.status === "reinforcement" &&
+      event.text === "Enemy reinforcements arrive!").length, 1);
+    for (const unit of arrivals) {
+      const base = Roster.ENEMY_TYPES[unit.type];
+      equals(unit.hp, base.hp + 3 + Math.floor((battleIndex - 1) / 4));
+      equals(unit.damage, base.damage + 1);
+      equals(unit.accuracy, 5);
+      equals(unit.ap, 0);
+    }
+    deep(Combat.startSideTurn(state, "player"), []);
+    const restored = Combat.deserializeBattle(Combat.serializeBattle(state));
+    Combat.startSideTurn(restored, "enemy");
+    ok(restored.units.slice(startCount).every(unit => unit.ap === 2));
+    ok(!Combat.startSideTurn(restored, "player").some(event => event.status === "reinforcement"));
+    deep(Combat.validateState(restored), []);
+  }
+});
+
+test("rout waits for every foe in a scheduled wave and still wins immediately on ordinary maps", () => {
+  const ordinary = fixture();
+  defeat(enemy(ordinary));
+  equals(Combat.checkObjective(ordinary), "victory");
+
+  const waiting = fixture({ reinforcements: [{ turn: 3, placements: [
+    { type: "fire-hound", x: 7, y: 0 }, { type: "ash-spearman", x: 7, y: 5 },
+  ] }] });
+  defeat(enemy(waiting));
+  equals(Combat.checkObjective(waiting), null);
+  nextRound(waiting);
+  ok(nextRound(waiting).some(event => event.status === "reinforcement"));
+  defeat(enemy(waiting, 1));
+  equals(Combat.checkObjective(waiting), null);
+  defeat(enemy(waiting, 2));
+  equals(Combat.checkObjective(waiting), "victory");
+});
+
+test("reinforcements use a tile two steps away if needed and skip fully blocked entry points", () => {
+  for (const [rows, canArrive] of [[['.#....', '##....', '......', '......'], true],
+    [['.##...', '##....', '#.....', '......'], false]]) {
+    const state = fixture({ rows, spawns: [point(0, 0)], objective: { type: "hold", turns: 4 },
+      enemies: [{ type: "fire-hound", x: 5, y: 3 }],
+      reinforcements: [{ turn: 3, placements: [{ type: "ember-imp", x: 0, y: 0 }] }],
+    });
+    nextRound(state);
+    const events = nextRound(state);
+    const arrival = enemy(state, 1);
+    equals(Boolean(arrival), canArrive);
+    equals(events.some(event => event.status === "reinforcement"), canArrive);
+    if (arrival) equals(Combat.manhattan(arrival.x, arrival.y, 0, 0), 2);
+    deep(Combat.validateState(state), []);
+  }
+});
+
 test("authored map validity, all objective endings, and battle timeouts", () => {
   equals(Terrain.CAMPAIGN_MAPS.length, 12);
   equals(Campaign.CAMPAIGN.length, 12);
@@ -848,9 +1009,10 @@ test("campaign unlocks, progression, scars, lost battles, completed campaign, an
 let completedAutoBattles = 0;
 test("AI vs AI yields a winner within 60 rounds across the campaign and skirmishes", () => {
   const outcomes = new Set();
+  const mapsWithArrivals = new Set();
   for (let seed = 0; seed < 42; seed++) {
     const mapId = Terrain.CAMPAIGN_MAPS[seed % 12].id;
-    const options = seed < 36 ? { mapId, seed } : { skirmish: true, seed };
+    const options = seed < 36 ? { mapId, seed, battleIndex: seed % 12 + 1 } : { skirmish: true, seed, battleIndex: 6 };
     if (seed % 11 === 0) options.heroes = [heroes.knight, heroes.healer];
     const state = Combat.createBattle(options);
     for (let round = 0; round < 60 && !state.result; round++) {
@@ -862,10 +1024,12 @@ test("AI vs AI yields a winner within 60 rounds across the campaign and skirmish
     ok(state.turn <= 60);
     equals(Combat.checkObjective(state), state.result);
     ok(state.log.some(event => event.type === "hit" || event.type === "crit"));
+    if (state.log.some(event => event.status === "reinforcement")) mapsWithArrivals.add(state.mapId);
     outcomes.add(state.result);
     completedAutoBattles++;
   }
   equals(outcomes.size, 2);
+  deep(mapsWithArrivals, new Set(Terrain.CAMPAIGN_MAPS.filter(map => map.reinforcements).map(map => map.id)));
 });
 
 function legalActions(state, unit) {

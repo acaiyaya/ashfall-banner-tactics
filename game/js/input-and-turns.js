@@ -5,6 +5,8 @@
   const { Terrain, Combat, Campaign, EnemyAI, Audio, Render } = ashfall;
   const saveKey = "ashfall-banner.campaign.v1";
   const muteKey = "ashfall-banner.muted";
+  const difficultyKey = "ashfall-banner.difficulty";
+  const difficulties = Object.keys(Campaign.DIFFICULTIES);
   const active = unit => unit?.alive && !unit.escaped;
   const tileKey = ({ x, y }) => x + "," + y;
   const sameTile = (first, second) => first && second && first.x === second.x && first.y === second.y;
@@ -32,11 +34,13 @@
     const ctx = canvas?.getContext("2d");
     if (!ctx || globalThis.__ashfall) return;
     const status = document.getElementById("game-status");
+    const threatChoices = new Map();
     const state = {
       screen: "title", returnScreen: "title", overlay: null, save: shot ? Campaign.createCampaignSave() : loadSave(),
       shot, frozen: Boolean(shot), seed, skirmishSeed: seed ?? 44791, battle: null, mode: null, result: null,
       selectedId: null, inspectId: null, armed: null, ability: null, cursor: null, hover: null,
       pointer: null, keyboard: false, buttons: [], focus: null, view: null, undo: null,
+      difficulty: "standard", threatOn: false, threatTiles: new Set(),
       intents: [], actingId: null, enemy: null, motions: new Map(), flashes: new Map(), floats: [],
       shake: null, busyUntil: 0, time: shot ? 5400 : performance.now(), muted: Boolean(shot),
       rosterId: ashfall.Heroes.HEROES[0].id, mapId: null,
@@ -60,8 +64,9 @@
         state.mapId = Campaign.nextBattle(state.save)?.id ?? Campaign.CAMPAIGN.at(-1).id;
       }
       announce({
-        title: "Ashfall Banner. Press Enter for campaign or H for help.",
-        campaign: "Campaign map. " + state.save.completed.length + " of 12 battles complete.",
+        title: "Ashfall Banner. Press Enter for campaign, D for difficulty, or H for help.",
+        campaign: "Campaign map. " + Campaign.DIFFICULTIES[state.difficulty] + " difficulty. " +
+          state.save.completed.length + " of 12 battles complete.",
         roster: "The Ashfall company. Choose a hero to inspect.",
         battle: state.battle?.map.name + ". Your company moves first.",
         victory: "Victory. Review spoils and choose any earned perks.",
@@ -90,6 +95,14 @@
       announce(state.muted ? "Sound muted." : "Sound enabled.");
     }
 
+    function cycleDifficulty() {
+      state.difficulty = difficulties[(difficulties.indexOf(state.difficulty) + 1) % difficulties.length];
+      if (!state.shot) {
+        try { localStorage.setItem(difficultyKey, state.difficulty); } catch {}
+      }
+      announce(Campaign.DIFFICULTIES[state.difficulty] + " difficulty.");
+    }
+
     function findUnit(id) {
       return state.battle?.units.find(unit => unit.id === id);
     }
@@ -106,21 +119,21 @@
         state.view.moves = Combat.computeMovementRange(battle, unit);
       }
       const ability = unit.abilities.find(entry => entry.id === state.ability);
-      for (let y = 0; y < battle.map.height; y++) {
-        for (let x = 0; x < battle.map.width; x++) {
-          const tile = { x, y };
-          if (ability) {
+      if (ability) {
+        for (let y = 0; y < battle.map.height; y++) {
+          for (let x = 0; x < battle.map.width; x++) {
+            const tile = { x, y };
             const plan = Combat.previewAbility(battle, unit, ability.id, tile);
             if (plan) targets.set(tileKey(tile), plan);
-            continue;
           }
-          const distance = Combat.manhattan(unit.x, unit.y, x, y);
-          const occupant = Combat.unitAt(battle, x, y);
-          if (distance < unit.minRange || distance > unit.range || !Terrain.isPassable(battle.map, x, y) ||
-              occupant?.side === unit.side || !Combat.hasLineOfSight(battle, unit.x, unit.y, x, y)) continue;
-          attacks.push(tile);
-          if (occupant) targets.set(tileKey(tile), Combat.forecastAttack(battle, unit, occupant));
         }
+        return;
+      }
+      for (const tile of Combat.computeAttackRange(battle, unit)) {
+        const occupant = Combat.unitAt(battle, tile.x, tile.y);
+        if (occupant?.side === unit.side) continue;
+        attacks.push(tile);
+        if (occupant) targets.set(tileKey(tile), Combat.forecastAttack(battle, unit, occupant));
       }
     }
 
@@ -140,9 +153,21 @@
 
     function refreshIntent() {
       state.intents = state.battle.result ? [] : EnemyAI.telegraphEnemyIntent(state.battle);
+      refreshThreat();
     }
 
-    function beginBattle(mode, mapId = state.mapId, seedOverride) {
+    function refreshThreat() {
+      state.threatTiles = state.threatOn ? EnemyAI.computeThreatRange(state.battle) : new Set();
+    }
+
+    function toggleThreat() {
+      state.threatOn = !state.threatOn;
+      threatChoices.set(state.battle.mapId, state.threatOn);
+      refreshThreat();
+      announce(state.threatOn ? "Enemy threat range shown." : "Enemy threat range hidden.");
+    }
+
+    function beginBattle(mode, mapId = state.mapId, seedOverride, { showThreat = false } = {}) {
       const mission = Campaign.CAMPAIGN.find(entry => entry.id === mapId);
       if (mode === "campaign" && (!mission || !state.save.unlocked.includes(mapId))) return;
       const seedForBattle = seedOverride ?? (mode === "skirmish" ? state.skirmishSeed :
@@ -151,8 +176,11 @@
       state.battleSeed = seedForBattle;
       state.battle = Combat.createBattle({
         mapId, seed: seedForBattle, skirmish: mode === "skirmish",
+        difficulty: state.difficulty, battleIndex: mode === "campaign" ? Campaign.CAMPAIGN.indexOf(mission) + 1 : 6,
         heroes: mode === "campaign" ? state.save.heroes : undefined,
       });
+      state.threatOn = threatChoices.get(state.battle.mapId) ?? showThreat;
+      threatChoices.set(state.battle.mapId, state.threatOn);
       state.objectiveTitle = null;
       state.result = null;
       state.undo = null;
@@ -251,6 +279,10 @@
           Audio.playSfx("death");
           large = true;
           duration = Math.max(duration, 440);
+        } else if (event.status === "reinforcement") {
+          state.floats.push({ label: "REINFORCEMENTS!", color: "#ffd69a", banner: true, start: stamp });
+          Audio.playSfx("horn");
+          duration = Math.max(duration, 720);
         } else if (event.abilityId) {
           Audio.playSfx("ability");
         } else if (event.type === "status") {
@@ -268,7 +300,8 @@
         if (label && target) {
           const stack = stepsPerTarget.get(target.id) ?? 0;
           stepsPerTarget.set(target.id, stack + 1);
-          state.floats.push({ x: event.x, y: event.y, label, color, large, stack, start: stamp });
+          state.floats.push({ x: event.x, y: event.y, label, color, large, stack, start: stamp,
+            aboveIntent: target.side === "enemy" });
         }
       }
       if (paths.size) Audio.playSfx("move");
@@ -278,7 +311,8 @@
         duration = Math.max(duration, travel + 40);
       }
       if (events.length) {
-        const speech = events.findLast(event => event.type !== "move") ?? events.at(-1);
+        const speech = events.find(event => event.status === "reinforcement") ??
+          events.findLast(event => event.type !== "move") ?? events.at(-1);
         announce(speech.text);
       }
       state.busyUntil = now + (state.battle.result ? Math.max(730, duration) : duration);
@@ -382,6 +416,7 @@
       state.enemy = { order: Combat.computeTurnOrder(battle, "enemy").map(unit => unit.id),
         action: null, due: Math.max(state.busyUntil, state.time + 280) };
       refreshView();
+      refreshIntent();
       announce("Enemy phase. Watch their marked intentions.");
     }
 
@@ -395,14 +430,17 @@
         if (!flow.order.length) {
           const origins = new Map(battle.units.map(unit => [unit.id, point(unit)]));
           state.enemy = null;
-          applyEvents(Combat.startSideTurn(battle, "player"), origins);
+          const events = Combat.startSideTurn(battle, "player");
+          applyEvents(events, origins);
           const selection = findUnit(state.selectedId);
           if (!active(selection) || selection.ap === 0) {
             selectHero(Combat.computeTurnOrder(battle, "player").find(unit => unit.ap > 0), { quiet: true });
           }
           refreshView();
           refreshIntent();
-          if (!battle.result) announce("Turn " + battle.turn + ". Your company acts.");
+          if (!battle.result && !events.some(event => event.status === "reinforcement")) {
+            announce("Turn " + battle.turn + ". Your company acts.");
+          }
         } else {
           flow.order.shift();
         }
@@ -411,7 +449,7 @@
       if (!flow.action) {
         flow.action = EnemyAI.chooseEnemyAction(battle, enemy);
         state.actingId = enemy.id;
-        state.intents = [{ ...flow.action }];
+        state.intents = state.intents.map(intent => intent.unitId === enemy.id ? flow.action : intent);
         flow.due = state.time + (flow.action.action === "hold" ? 115 : 255);
         return;
       }
@@ -427,6 +465,7 @@
       }
       if (!events.length) Combat.endUnitTurn(battle, enemy);
       applyEvents(events, origins);
+      refreshIntent();
       flow.action = null;
       flow.due = Math.max(state.busyUntil, state.time + 100) + 65;
     }
@@ -499,6 +538,7 @@
       roster: openRoster, portrait: id => { state.rosterId = id; }, mission: selectMission,
       deploy: () => beginBattle("campaign"), skirmish: () => beginBattle("skirmish"), reroll,
       help: () => toggleOverlay("help"), perks: () => toggleOverlay("perks"), mute: toggleMute,
+      difficulty: cycleDifficulty, threat: toggleThreat,
       ability: chooseAbility, end: endTurn, undo: undoMove, back,
       resume: () => toggleOverlay(state.overlay), leave: leaveResult,
       finish: () => { if (state.mode !== "campaign" || !pendingHero(state.save)) leaveResult(); },
@@ -593,9 +633,9 @@
       if (event.altKey || event.metaKey || event.ctrlKey) return;
       const key = event.key.toLowerCase();
       const boardOpen = state.screen === "battle" && !state.overlay;
-      if (!["enter", "escape", "tab", " ", "h", "m", "r", "u", "1", "2", "3", "4", ...Object.keys(cursorKeys)].includes(key)) return;
+      if (!["enter", "escape", "tab", " ", "h", "m", "r", "t", "u", "1", "2", "3", "4", ...Object.keys(cursorKeys)].includes(key)) return;
       event.preventDefault();
-      if (event.repeat && !cursorKeys[key]) return;
+      if (event.repeat && !(boardOpen && cursorKeys[key])) return;
       gesture();
       if (!state.keyboard && key === "enter") {
         const armed = findUnit(state.armed);
@@ -621,10 +661,12 @@
         } else if (key === "tab") cycleHero(event.shiftKey);
         else if (key === "enter") chooseTile(state.cursor);
         else if (key === " ") endTurn();
+        else if (key === "t") toggleThreat();
         else if (key === "u") undoMove();
         else if (key === "r" && state.mode === "skirmish") reroll();
         else if (/^[1-4]$/.test(key)) chooseAbility(Number(key) - 1);
-      } else if (key === "tab") focusButton(event.shiftKey ? -1 : 1);
+      } else if (key === "d" && !state.overlay && state.screen === "title") cycleDifficulty();
+      else if (key === "tab") focusButton(event.shiftKey ? -1 : 1);
       else if (key === "enter") {
         const focused = state.buttons.find(entry => entry.key === state.focus);
         if (focused) invoke(focused);
@@ -676,7 +718,11 @@
     globalThis.addEventListener("resize", draw);
 
     if (!shot) {
-      try { state.muted = localStorage.getItem(muteKey) === "true"; } catch {}
+      try {
+        state.muted = localStorage.getItem(muteKey) === "true";
+        const savedDifficulty = localStorage.getItem(difficultyKey);
+        if (Object.hasOwn(Campaign.DIFFICULTIES, savedDifficulty)) state.difficulty = savedDifficulty;
+      } catch {}
     }
     Audio.setSilent(Boolean(shot));
     Audio.setMuted(state.muted);

@@ -16,7 +16,7 @@ The capture command renders these four seeded scenes into `screenshots/`. The qu
 
 | Screenshot | Scene | Query |
 | --- | --- | --- |
-| `1-cover.jpg` | Hold the Last Bridge on turn four, with a move path, enemy intents, and a combat forecast | `?shot=cover&seed=7` |
+| `1-cover.jpg` | Hold the Last Bridge on turn four, with enemy intent badges, threat range, a move path, and a combat forecast | `?shot=cover&seed=7` |
 | `2-campaign.jpg` | Campaign map after five victories, with Last-Light Causeway selected | `?shot=campaign&seed=7` |
 | `3-roster.jpg` | The six-hero company roster with Mara Flint’s abilities open | `?shot=roster&seed=7` |
 | `4-victory.jpg` | Victory report with XP and a choice of three perks | `?shot=victory&seed=7` |
@@ -28,10 +28,12 @@ Choose **Begin Campaign**, select **Emberwake Verge**, and deploy the company. S
 | Action | Keyboard | Mouse |
 | --- | --- | --- |
 | Navigate menus | `Tab` / `Shift+Tab`, then `Enter` | Click a button or mission |
+| Cycle difficulty on the title screen | `D` | Click **Difficulty** |
 | Select a hero | `Tab` / `Shift+Tab` to cycle heroes with AP, or move the cursor onto a hero and press `Enter` | Click a hero or their turn-order portrait |
 | Preview and move | Arrows or `WASD`, then `Enter` on a reachable tile | Hover to preview the path, then click a teal tile |
 | Forecast and make a basic attack | Move the cursor onto an enemy. Press `Enter` to target and again to strike. `1` selects the basic attack | Hover for the forecast, click to target, then click again to strike |
 | Use a special ability | `2`–`4`, then `Enter` on a highlighted target | Click an ability, then a violet target |
+| Toggle enemy threat range | `T` | Click **Threat** |
 | Undo a move | `U` | — |
 | End the company’s turn | `Space` | Click **End Turn** |
 | Cancel targeting, pause, or go back | `Esc` | Use the on-screen back and close buttons in menus |
@@ -43,7 +45,10 @@ Choose **Begin Campaign**, select **Emberwake Verge**, and deploy the company. S
 
 - **Two action points per hero.** A move spends one AP and draws from the hero’s movement allowance. Basic attacks cost one AP. Special abilities cost one or two and have individual cooldowns.
 - **Combat forecast.** Inspect hit odds, normal damage range, critical chance, and counterattack risk before committing. Range, sight lines, cover, elevation, armor, and shield affect the outcome.
-- **Intent telegraphs.** Dashed orange arrows show planned enemy actions. Intents update after your actions, and enemies can adapt as the board changes during their phase.
+- **Intent telegraphs.** A badge above each enemy shows an attack, move, ability, or hold. Dashed arrows and pulsing markers show their targets. Intents update as the board changes.
+- **Threat range.** Press `T` to show where enemies could move and land a basic attack. The red wash and small corner ticks show enemy reach. Brighter red brackets show the selected hero’s attack range.
+- **Difficulty.** Story reduces enemy health and damage. Standard uses baseline difficulty. Iron increases enemy health, damage, and accuracy. The game remembers your choice across sessions. Battles 5–8 add 1 enemy HP. Battles 9–12 add 2 HP to all enemies and 1 armor to captains and brutes.
+- **Reinforcements.** Enemy waves enter from map edges at the start of turn 3 or 4 in four campaign defenses. Briefings give the arrival turn, and a horn and banner announce the wave.
 - **Terrain.** Forest costs extra movement, provides cover, and blocks sight through it. Hills give a height advantage. Rivers are impassable and bridges provide crossings. Walls block movement and sight, and shrines restore HP at the start of a unit’s turn.
 - **Status.** Burn deals two damage per tick through shield. Stun prevents counters and costs the target its next turn. Mark improves hit and critical odds and gives certain abilities bonus damage. Shield absorbs damage, and Inspired boosts attack and accuracy.
 - **Flanking.** Attack in melee with an ally on the opposite side of the target for a hit bonus. Marks and physical flanks can stack.
@@ -78,15 +83,15 @@ Choose **Begin Campaign**, select **Emberwake Verge**, and deploy the company. S
 | Battle | Objective |
 | --- | --- |
 | 1. Emberwake Verge | Rout the raiders on the Emberwake road within 24 rounds. |
-| 2. Cinderford | Keep a hero standing through five enemy phases while the villagers cross. |
+| 2. Cinderford | Keep a hero standing through five enemy phases while the villagers cross. Reinforcements arrive on turn 3. |
 | 3. Sable Gate | Get one hero to the gate within 11 rounds. |
-| 4. Standard of Embers | Keep the Ashfall Standard alive through six enemy phases. |
+| 4. Standard of Embers | Keep the Ashfall Standard alive through six enemy phases. Reinforcements arrive on turn 3. |
 | 5. Slag Commandery | Defeat Captain Varrak before round 15 begins. |
 | 6. Last-Light Causeway | Get every surviving hero through either signal gate within 15 rounds. |
 | 7. Whispering Ash | Rout the wraiths and their company within 25 rounds. |
-| 8. Black-Coal Shrine | Hold through seven enemy phases. |
+| 8. Black-Coal Shrine | Hold through seven enemy phases. Reinforcements arrive on turn 4. |
 | 9. Redglass Stair | Get one hero to the clifftop gate within 14 rounds. |
-| 10. Widow’s Pyre | Protect the Widow’s Standard through seven enemy phases. |
+| 10. Widow’s Pyre | Protect the Widow’s Standard through seven enemy phases. Reinforcements arrive on turn 4. |
 | 11. Kiln of Crowns | Defeat the Kiln Regent within 17 rounds. |
 | 12. Dawn Beyond Ash | Get every surviving hero through a gate within 17 rounds. |
 
@@ -96,7 +101,7 @@ Campaign progress is saved in the browser. Heroes earn XP for defeating enemies,
 
 ### Skirmish
 
-**Seeded Skirmish** pits all six heroes against seven enemies across a generated river map. Rout the enemy within 30 rounds. Add `?seed=7` to the game URL to replay that layout, or press `R` to advance to the next seed. Skirmishes start with the base roster and run independently of campaign progression.
+**Seeded Skirmish** pits all six heroes against seven enemies across a generated river map. Rout the enemy within 30 rounds. Add `?seed=7` to the game URL to replay that layout, or press `R` to advance to the next seed. Skirmishes start with the base roster, use the chosen difficulty, and add 1 HP to enemies, as in battles 5–8.
 
 ## Architecture
 

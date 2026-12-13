@@ -5,6 +5,7 @@
   const Terrain = ashfall.Terrain ?? require("./terrain-and-maps.js");
   const Roster = ashfall.Heroes ?? require("./heroes-and-abilities.js");
   const Combat = ashfall.Combat ?? require("./combat-engine.js");
+  const DIFFICULTIES = { story: "Story", standard: "Standard", iron: "Iron" };
 
   const campaignBriefings = [
     ["Rout the raiders on the Emberwake road.", 10],
@@ -22,7 +23,9 @@
   ];
 
   const CAMPAIGN = Terrain.CAMPAIGN_MAPS.map((map, index, maps) => ({
-    id: map.id, mapId: map.id, title: map.name, objectiveText: campaignBriefings[index][0],
+    id: map.id, mapId: map.id, title: map.name,
+    objectiveText: campaignBriefings[index][0] + (map.reinforcements ?
+      " Enemy reinforcements arrive on turn " + map.reinforcements[0].turn + "." : ""),
     reward: { xp: campaignBriefings[index][1] },
     unlocks: maps[index + 1] ? [maps[index + 1].id] : [],
   }));
@@ -109,7 +112,7 @@
   }
 
   const namespace = Object.assign(ashfall.Campaign ??= {}, {
-    CAMPAIGN, createCampaignSave, applyBattleResult, chooseHeroPerk, serializeCampaignSave, deserializeCampaignSave, nextBattle,
+    CAMPAIGN, DIFFICULTIES, createCampaignSave, applyBattleResult, chooseHeroPerk, serializeCampaignSave, deserializeCampaignSave, nextBattle,
   });
   if (typeof module !== "undefined") module.exports = namespace;
 })();

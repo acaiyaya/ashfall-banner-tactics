@@ -22,6 +22,7 @@
     heal: ["sine", 495, 740, .30, .15, 0],
     ability: ["triangle", 295, 510, .26, .17, .08],
     endturn: ["triangle", 207, 103, .29, .14, .05],
+    horn: ["sawtooth", 192, 196, .38, .12, .05],
     victory: ["triangle", 392, 440, .35, .16, 0],
     defeat: ["sine", 174, 98, .64, .19, .04],
     ui: ["triangle", 300, 395, .07, .095, 0],
@@ -94,6 +95,11 @@
       if (breath) texture(start, duration * .85, breath, name === "miss" ? 2400 : 750);
       if (name === "victory") {
         [494, 587, 784].forEach((note, index) => voice("sine", note, note, start + .13 * (index + 1), .5, .14));
+      }
+      if (name === "horn") {
+        voice("triangle", 98, 98, start, .42, .17);
+        voice("sawtooth", 260, 262, start + .24, .51, .11);
+        voice("triangle", 131, 131, start + .24, .55, .16);
       }
       if (name === "heal" || name === "ability") voice("sine", to, to * 1.5, start + .06, .25, .085);
     } catch {}

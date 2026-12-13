@@ -102,7 +102,8 @@
       "..f..~.f....",
     ], { type: "hold", turns: 5 }, 5, "Villagers are still crossing downstream. Keep the ford until the last cart is clear.",
     points([3, 2], [4, 2], [3, 3], [4, 3], [3, 5], [4, 6]),
-    enemies(["slag-brute", 7, 2], ["ash-spearman", 8, 3], ["cinder-archer", 9, 1], ["fire-hound", 8, 6], ["ember-imp", 9, 6])),
+    enemies(["slag-brute", 7, 2], ["ash-spearman", 8, 3], ["cinder-archer", 9, 1], ["fire-hound", 8, 6], ["ember-imp", 9, 6]),
+    { reinforcements: [{ turn: 3, placements: enemies(["ash-spearman", 11, 2], ["fire-hound", 11, 6]) }] }),
     campaignMap("sable-gate", "Sable Gate", [
       "..f...#...h.",
       ".f..f.#.....",
@@ -130,7 +131,10 @@
     "The standard marks the only shelter for miles. Keep it standing until the bells answer.",
     points([2, 2], [3, 3], [4, 3], [3, 4], [4, 4], [3, 6]),
     enemies(["fire-hound", 7, 1], ["smoke-wraith", 8, 2], ["ash-spearman", 8, 4], ["ember-imp", 9, 5], ["slag-brute", 8, 7], ["cinder-archer", 10, 4]),
-    { banner: { id: "ashfall-standard", name: "Ashfall Standard", x: 2, y: 4, hp: 15 } }),
+    {
+      banner: { id: "ashfall-standard", name: "Ashfall Standard", x: 2, y: 4, hp: 15 },
+      reinforcements: [{ turn: 3, placements: enemies(["ash-spearman", 11, 4], ["ember-imp", 7, 0]) }],
+    }),
     campaignMap("slag-commandery", "Slag Commandery", [
       ".f....##..h.",
       "......#.....",
@@ -186,7 +190,8 @@
     ], { type: "hold", turns: 7 }, 7,
     "The keepers ask for seven bells to bury their dead. Give them seven bells.",
     points([2, 3], [3, 3], [3, 4], [4, 4], [2, 5], [3, 5]),
-    enemies(["fire-hound", 8, 0], ["ash-spearman", 7, 4], ["slag-brute", 9, 4], ["cinder-archer", 9, 3], ["ember-captain", 10, 4], ["ember-imp", 9, 6], ["smoke-wraith", 7, 7])),
+    enemies(["fire-hound", 8, 0], ["ash-spearman", 7, 4], ["slag-brute", 9, 4], ["cinder-archer", 9, 3], ["ember-captain", 10, 4], ["ember-imp", 9, 6], ["smoke-wraith", 7, 7]),
+    { reinforcements: [{ turn: 4, placements: enemies(["fire-hound", 11, 4], ["cinder-archer", 8, 8], ["ember-imp", 11, 7]) }] }),
     campaignMap("redglass-stair", "Redglass Stair", [
       "..h..#..h..g",
       ".f...#..rrrr",
@@ -215,7 +220,10 @@
     "The widow raised this standard for the missing. Hold it high enough for the survivors to see.",
     points([2, 2], [3, 3], [4, 3], [3, 4], [4, 4], [3, 6]),
     enemies(["fire-hound", 8, 1], ["ember-imp", 8, 3], ["ash-spearman", 7, 4], ["slag-brute", 9, 4], ["ember-captain", 10, 4], ["smoke-wraith", 8, 6], ["cinder-archer", 9, 7]),
-    { banner: { id: "widows-standard", name: "Widow’s Standard", x: 2, y: 4, hp: 18 } }),
+    {
+      banner: { id: "widows-standard", name: "Widow’s Standard", x: 2, y: 4, hp: 18 },
+      reinforcements: [{ turn: 4, placements: enemies(["slag-brute", 11, 4], ["fire-hound", 6, 0], ["smoke-wraith", 5, 8]) }],
+    }),
     campaignMap("kiln-of-crowns", "Kiln of Crowns", [
       "..f..#...h..",
       ".....#......",

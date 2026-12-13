@@ -280,6 +280,25 @@
       chooseAction(simulated, byId.get(enemy.id)));
   }
 
+  function computeThreatRange(state) {
+    const threatened = new Set();
+    if (state.result) return threatened;
+    const projected = state.phase === "enemy" ? state : Combat.snapshotState(state);
+    if (projected !== state) Combat.startSideTurn(projected, "enemy");
+    if (projected.result) return threatened;
+    for (const enemy of Combat.computeTurnOrder(projected, "enemy")) {
+      if (enemy.ap < 1 || enemy.stunnedThisTurn) continue;
+      const origins = [enemy];
+      if (enemy.ap > 1) {
+        for (const { path } of Combat.computeMovementRange(projected, enemy).values()) origins.push(path.at(-1));
+      }
+      for (const origin of origins) {
+        for (const tile of Combat.computeAttackRange(projected, enemy, origin)) threatened.add(keyOf(tile));
+      }
+    }
+    return threatened;
+  }
+
   function executeAction(state, unit, action) {
     switch (action.action) {
       case "attack":
@@ -320,7 +339,7 @@
   }
 
   const namespace = Object.assign(ashfall.EnemyAI ??= {}, {
-    telegraphEnemyIntent, chooseEnemyAction, runEnemyPhase, runHeroAutoPhase,
+    telegraphEnemyIntent, computeThreatRange, chooseEnemyAction, runEnemyPhase, runHeroAutoPhase,
   });
   if (typeof module !== "undefined") module.exports = namespace;
 })();

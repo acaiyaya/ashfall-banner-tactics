@@ -19,7 +19,7 @@
 
   function cover({ state, beginBattle, selectHero, refreshIntent }) {
     stagedCampaign(state.save, 1);
-    beginBattle("campaign", "cinderford", seed ?? 7321);
+    beginBattle("campaign", "cinderford", seed ?? 7321, { showThreat: true });
     const battle = state.battle;
     const [rhoswen, ilyan, mara, tamsin, sable, orin, brute, spearman, archer, hound, imp] = battle.units;
     const positions = [[4, 1], [6, 2], [3, 5], [2, 4], [5, 6], [2, 7],
@@ -61,8 +61,8 @@
       { type: "status", text: "The east bank catches fire." },
     ];
     state.floats = [
-      { x: brute.x, y: brute.y, label: "CRIT!  −8", color: "#ffda8d", large: true, stack: 0, start: state.time - 400 },
-      { x: hound.x, y: hound.y, label: "BURN", color: "#ffb879", stack: 0, start: state.time - 330 },
+      { x: brute.x, y: brute.y, label: "CRIT!  -8", color: "#ffda8d", large: true, aboveIntent: true, stack: 0, start: state.time - 540 },
+      { x: hound.x, y: hound.y, label: "BURN", color: "#ffb879", aboveIntent: true, stack: 0, start: state.time - 330 },
       { x: tamsin.x, y: tamsin.y, label: "+4", color: "#9cf0be", stack: 0, start: state.time - 390 },
     ];
     state.flashes.set(brute.id, { start: state.time - 125, color: "#ffd199" });

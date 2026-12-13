@@ -58,12 +58,12 @@ for (const filename of files) {
 check(compiled.size >= scripts.length, "All classic scripts should compile.");
 check(bytes < 260_000, "Unexpected total game size.");
 
-function runPage(query, devicePixelRatio = 1) {
+function runPage(query, devicePixelRatio = 1, storage = new Map()) {
   const noop = () => {};
   const gradient = { addColorStop: noop };
   const labels = [];
   const listeners = new Map();
-  const storage = new Map();
+  const boardPaint = [];
   let callback, now = 1;
   const context = new Proxy({
     createLinearGradient: () => gradient,
@@ -71,6 +71,12 @@ function runPage(query, devicePixelRatio = 1) {
     getTransform: () => ({ a: devicePixelRatio }),
     measureText: text => ({ width: text.length * 8 }),
     fillText: text => labels.push(text),
+    fillRect() {
+      if (["#af382d48", "#52bca34a"].includes(this.fillStyle)) boardPaint.push(this.fillStyle);
+    },
+    stroke() {
+      if (["#ff957e", "#ffa381", "#ffd48b"].includes(this.strokeStyle)) boardPaint.push(this.strokeStyle);
+    },
   }, {
     get: (target, key) => target[key] ?? noop,
   });
@@ -100,10 +106,11 @@ function runPage(query, devicePixelRatio = 1) {
   });
   for (const name of scripts) compiled.get("js/" + name + ".js").runInContext(sandbox);
   return {
-    ...sandbox.__ashfall, sandbox, canvas, labels, storage,
+    ...sandbox.__ashfall, sandbox, canvas, labels, storage, boardPaint, status,
     step(ms = 750) {
       now += ms;
       labels.length = 0;
+      boardPaint.length = 0;
       callback(now);
     },
     key(key) {
@@ -116,7 +123,7 @@ function runPage(query, devicePixelRatio = 1) {
 }
 
 for (const [shot, screen] of Object.entries(scenes)) {
-  const { state, sandbox, canvas, labels } = runPage("?shot=" + shot + "&seed=42", 2);
+  const { state, sandbox, canvas, labels, boardPaint } = runPage("?shot=" + shot + "&seed=42", 2);
   check(state.screen === screen && state.frozen && state.muted, "Shot did not open frozen and silent: " + shot);
   check(canvas.width === 1536 && canvas.height === 960, "Canvas backing dimensions must track device pixel ratio.");
   check(labels.length > 20 && state.buttons.some(button => button.enabled), "Shot did not draw its screen: " + shot);
@@ -130,6 +137,12 @@ for (const [shot, screen] of Object.entries(scenes)) {
     check(sandbox.Ashfall.Combat.forecastAttack(state.battle, state.view.unit, target).valid, "Cover forecast must be valid.");
     check(state.intents.some(intent => intent.action === "attack") && state.floats.length >= 3, "Cover needs intent and combat text.");
     check(labels.includes("HOLD THE LAST BRIDGE") && labels.includes("COMBAT FORECAST"), "Cover header and forecast must render.");
+    const badges = labels.filter(label => ["ATK", "MOVE", "CAST", "HOLD"].includes(label));
+    check(badges.length === state.battle.units.filter(unit => unit.side === "enemy" && unit.alive).length,
+      "Every cover enemy should display an intent badge.");
+    check(state.threatOn && state.threatTiles.size > 0 && labels.includes("Threat"), "Cover stages threat by default.");
+    check(boardPaint[0] === "#af382d48" && ["#52bca34a", "#ff957e", "#ffa381", "#ffd48b"].every(color => boardPaint.includes(color)),
+      "The cover draws threat below movement, independent attack corners, and attack and movement intents.");
   }
   if (shot === "campaign") check(state.save.completed.length === 5 && state.mapId === "last-light-causeway", "Campaign scene progress.");
   if (shot === "roster") check(state.rosterId === "mara-flint" && labels.includes("Cinder Burst"), "Roster scene detail.");
@@ -158,6 +171,12 @@ button("resume");
 button("campaign");
 key("Enter");
 check(state.screen === "battle" && state.battle.mapId === "emberwake-verge", "Campaign deployment.");
+check(!state.threatOn && state.threatTiles.size === 0, "Threat starts off in normal battles.");
+key("t");
+check(state.threatOn && state.threatTiles.size > 0, "T shows the current enemy threat range.");
+button("threat");
+check(!state.threatOn && state.threatTiles.size === 0, "The Threat button toggles the overlay off.");
+button("threat");
 const knight = state.battle.units[0];
 const before = Combat.serializeBattle(state.battle);
 clickTile(knight);
@@ -165,6 +184,7 @@ key("ArrowRight");
 key("Enter");
 step();
 check(knight.x === 2 && knight.ap === 1, "Keyboard movement should spend one AP.");
+check(state.threatOn, "The threat toggle stays on after movement.");
 key("u");
 check(Combat.serializeBattle(state.battle) === before, "Undo should restore the battle exactly.");
 key("Tab");
@@ -212,13 +232,59 @@ while (state.buttons.some(entry => entry.action === "perk") && perks++ < 20) key
 check(perks >= 1 && state.save.heroes.every(hero => hero.pendingPerks === 0), "Victory perk choices applied.");
 button("finish");
 check(state.screen === "campaign" && state.mapId === "cinderford", "Campaign returns to the newly unlocked battle.");
+
+const wave = runPage("?seed=17", 1, storage);
+wave.key("Enter");
+wave.key("Enter");
+check(wave.state.battle.mapId === "cinderford" && !wave.state.threatOn, "A new battle starts with its own threat toggle.");
+wave.key("t");
+wave.state.battle.turn = 2;
+const sounds = [];
+wave.sandbox.Ashfall.Audio.playSfx = name => sounds.push(name);
+wave.key(" ");
+for (let frame = 0; frame < 100 && wave.state.battle.phase === "enemy" && !wave.state.battle.result; frame++) wave.step(300);
+const arrivals = wave.state.battle.units.filter(unit => unit.id.startsWith("reinforcement-"));
+check(wave.state.battle.turn === 3 && arrivals.length === 2, "The player phase begins with the Cinderford wave.");
+check(wave.labels.includes("REINFORCEMENTS!") && sounds.filter(sound => sound === "horn").length === 1,
+  "The wave displays a floating banner and triggers one horn.");
+check(wave.status.textContent === "Enemy reinforcements arrive!", "The reinforcement announcement reaches the live status.");
+check(arrivals.every(unit => wave.state.intents.some(intent => intent.unitId === unit.id)), "New enemies immediately have intents.");
+check(wave.state.threatOn && wave.state.threatTiles.size === wave.sandbox.Ashfall.EnemyAI.computeThreatRange(wave.state.battle).size,
+  "The overlay refreshes after the wave arrives.");
+wave.key("Escape");
+const leave = wave.state.buttons.find(entry => entry.action === "leave");
+wave.click(leave.x + leave.w / 2, leave.y + leave.h / 2);
+wave.key("Enter");
+check(wave.state.battle.turn === 1 && wave.state.threatOn, "Replaying the same battle remembers its threat toggle.");
+
 key("Escape");
 button("skirmish");
-check(state.battleSeed === 17, "Skirmish starts with the URL seed.");
+check(state.battleSeed === 17 && state.battle.battleIndex === 6 && !state.threatOn, "Skirmish uses the URL seed and the middle scaling tier.");
 key("r");
 check(state.battleSeed === 18 && state.battle.mapId === "skirmish-18", "Reroll starts a new seeded skirmish.");
 key("m");
 check(state.muted && storage.get("ashfall-banner.muted") === "true", "Mute shortcut persists the preference.");
+
+const difficulty = runPage("?seed=17");
+check(difficulty.state.difficulty === "standard", "The title starts on Standard.");
+difficulty.key("d");
+check(difficulty.state.difficulty === "iron" && difficulty.storage.get("ashfall-banner.difficulty") === "iron",
+  "D cycles the title difficulty and saves it.");
+const selector = difficulty.state.buttons.find(entry => entry.action === "difficulty");
+difficulty.click(selector.x + selector.w / 2, selector.y + selector.h / 2);
+check(difficulty.state.difficulty === "story", "Clicking the difficulty selector wraps Iron to Story.");
+const resumed = runPage("?seed=17", 1, difficulty.storage);
+check(resumed.state.difficulty === "story", "Difficulty survives a fresh page load.");
+resumed.key("Enter");
+check(resumed.labels.includes("Campaign map  /  Story difficulty"), "The campaign shows the active difficulty.");
+resumed.key("Enter");
+const storyImp = resumed.state.battle.units.find(unit => unit.type === "ember-imp");
+check(resumed.state.battle.difficulty === "story" && resumed.state.battle.battleIndex === 1 &&
+  storyImp.maxHp === resumed.sandbox.Ashfall.Heroes.ENEMY_TYPES["ember-imp"].hp - 2,
+  "Campaign deployment applies the chosen difficulty and map index.");
+const cursorX = resumed.state.cursor.x;
+resumed.key("d");
+check(resumed.state.cursor.x === cursorX + 1 && resumed.state.difficulty === "story", "D still moves the battle cursor.");
 
 const loss = runPage("?seed=17");
 loss.key("Enter");

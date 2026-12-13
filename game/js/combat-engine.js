@@ -52,7 +52,25 @@
     return Object.hasOwn(state.burningTiles, tileKey(x, y));
   }
 
-  function createBattle({ mapId, map, heroes, seed = 0, skirmish = false } = {}) {
+  function scaleEnemyForBattle(enemy, { difficulty = "standard", battleIndex = 1 }) {
+    if (difficulty === "story") {
+      enemy.maxHp = Math.max(6, enemy.maxHp - 2);
+      enemy.damage = Math.max(2, enemy.damage - 1);
+    } else if (difficulty === "iron") {
+      enemy.maxHp += 3;
+      enemy.damage++;
+      enemy.accuracy += 5;
+    }
+    if (battleIndex >= 9) {
+      enemy.maxHp += 2;
+      if (enemy.type === "ember-captain" || enemy.type === "slag-brute") enemy.armor++;
+    } else if (battleIndex >= 5) enemy.maxHp++;
+    enemy.hp = enemy.maxHp;
+    return enemy;
+  }
+
+  function createBattle({ mapId, map, heroes, seed = 0, skirmish = false,
+    difficulty = "standard", battleIndex = 1 } = {}) {
     const source = map ?? (skirmish ? Terrain.generateSkirmishMap(seed) :
       Terrain.CAMPAIGN_MAPS.find(entry => entry.id === (mapId ?? Terrain.CAMPAIGN_MAPS[0].id)));
     if (!source) throw new Error("Unknown battle map: " + mapId);
@@ -75,7 +93,8 @@
     });
     for (const [index, placement] of (board.enemyPlacements ?? []).entries()) {
       const id = placement.id ?? placement.type + "-" + (index + 1);
-      units.push(Roster.makeEnemyUnit(placement.type, placement.x, placement.y, id));
+      units.push(scaleEnemyForBattle(Roster.makeEnemyUnit(placement.type, placement.x, placement.y, id),
+        { difficulty, battleIndex }));
     }
     if (board.banner) {
       const banner = Roster.makeHeroUnit({
@@ -92,7 +111,7 @@
     const state = {
       map: board, mapId: board.id ?? null, turn: 1, phase: null, units, burningTiles: {},
       raisedWalls: {}, log: [], objective: clone(board.objective ?? { type: "rout" }),
-      turnLimit: board.turnLimit ?? 60, rngState: Terrain.normalizeSeed(seed), result: null,
+      turnLimit: board.turnLimit ?? 60, rngState: Terrain.normalizeSeed(seed), result: null, difficulty, battleIndex,
     };
     for (let y = 0; y < board.height; y++) {
       for (let x = 0; x < board.width; x++) {
@@ -193,6 +212,18 @@
     return true;
   }
 
+  function computeAttackRange(state, unit, origin = unit) {
+    const tiles = [];
+    for (let y = Math.max(0, origin.y - unit.range); y <= Math.min(state.map.height - 1, origin.y + unit.range); y++) {
+      const reach = unit.range - Math.abs(origin.y - y);
+      for (let x = Math.max(0, origin.x - reach); x <= Math.min(state.map.width - 1, origin.x + reach); x++) {
+        if (manhattan(origin.x, origin.y, x, y) >= unit.minRange && Terrain.isPassable(state.map, x, y) &&
+            hasLineOfSight(state, origin.x, origin.y, x, y)) tiles.push({ x, y });
+      }
+    }
+    return tiles;
+  }
+
   function hasOppositeAlly(state, attacker, defender) {
     if (distanceBetween(attacker, defender) !== 1) return false;
     const ally = unitAt(state, 2 * defender.x - attacker.x, 2 * defender.y - attacker.y);
@@ -240,7 +271,7 @@
     if (marked) adjust(15, "Mark");
     if (ability?.kind !== "aoe") adjust(-Math.max(0, distance - 2) * 6, "Range falloff");
     if (attacker.status.inspired > 0) adjust(8, "Inspired");
-    adjust(attacker.accuracy, "Accuracy perk");
+    adjust(attacker.accuracy, attacker.side === "enemy" ? "Accuracy" : "Accuracy perk");
     adjust(-defender.evasion, "Evasion perk");
     hitChance = clamp(hitChance, 5, 95);
 
@@ -643,6 +674,36 @@
     }
   }
 
+  function reinforcementTile(state, placement) {
+    for (let distance = 0; distance <= 2; distance++) {
+      for (let dy = -distance; dy <= distance; dy++) {
+        const dx = distance - Math.abs(dy);
+        const y = placement.y + dy;
+        for (const x of dx ? [placement.x - dx, placement.x + dx] : [placement.x]) {
+          if (Terrain.isPassable(state.map, x, y) && !unitAt(state, x, y)) return { x, y };
+        }
+      }
+    }
+    return null;
+  }
+
+  function spawnReinforcements(state, events) {
+    for (const [waveIndex, wave] of (state.map.reinforcements ?? []).entries()) {
+      if (wave.turn !== state.turn) continue;
+      let arrival = null;
+      for (const [index, placement] of wave.placements.entries()) {
+        const tile = reinforcementTile(state, placement);
+        if (!tile) continue;
+        let id = "reinforcement-" + wave.turn + "-" + (waveIndex + 1) + "-" + (index + 1);
+        while (state.units.some(unit => unit.id === id)) id += "-wave";
+        const enemy = Roster.makeEnemyUnit(placement.type, tile.x, tile.y, id);
+        state.units.push(scaleEnemyForBattle(enemy, state));
+        arrival ??= tile;
+      }
+      if (arrival) addEvent(events, "status", arrival, "Enemy reinforcements arrive!", 0, { status: "reinforcement" });
+    }
+  }
+
   function startSideTurn(state, side) {
     if (side !== "player" && side !== "enemy") throw new Error("Unknown side: " + side);
     if (state.result || state.phase === side) return [];
@@ -654,6 +715,7 @@
       unit.ap = 0;
       unit.moveLeft = 0;
     }
+    if (isNewRound && state.turn <= state.turnLimit) spawnReinforcements(state, events);
     if (checkObjective(state)) return finishAction(state, events);
     if (isNewRound) advanceTerrain(state, events);
 
@@ -698,7 +760,8 @@
       (!objective.tile || distanceBetween(unit, objective.tile) === 0);
     switch (objective.type) {
       case "rout":
-        if (!state.units.some(unit => unit.side === "enemy" && active(unit))) return "victory";
+        if (!state.units.some(unit => unit.side === "enemy" && active(unit)) &&
+            !state.map.reinforcements?.some(wave => wave.turn > state.turn)) return "victory";
         break;
       case "hold":
         if (state.turn > objective.turns) return "victory";
@@ -843,7 +906,7 @@
   }
 
   const namespace = Object.assign(ashfall.Combat ??= {}, {
-    createRng, createBattle, unitAt, inBounds, findPathAStar, computeMovementRange, hasLineOfSight, manhattan,
+    createRng, createBattle, unitAt, inBounds, findPathAStar, computeMovementRange, computeAttackRange, hasLineOfSight, manhattan,
     isFlanking, isBurningTile, forecastAttack, resolveAttack, previewAbility, applyAbility, moveUnit,
     snapshotState, restoreSnapshot, endUnitTurn, startSideTurn, spreadBurningTiles, checkObjective,
     gainExperience, levelUpChoices, computeTurnOrder, serializeBattle, deserializeBattle, validateState,

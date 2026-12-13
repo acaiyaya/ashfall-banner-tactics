@@ -260,7 +260,7 @@
     }
     if (symbol) icon(symbol, x + 22, y + h / 2, 17, enabled ? gold : dim);
     label(title, x + w / 2 + (symbol ? 8 : 0), y + h / 2, size, enabled ? light : dim,
-      { align: "center", weight: 730, width: w - (symbol ? 46 : 16) });
+      { align: "center", weight: 730, width: w - (symbol ? 46 : w < 90 ? 10 : 16) });
   }
 
   function corners(x, y, w, h, color = gold, length = 8, width = 2) {
@@ -592,7 +592,8 @@
     button("Seeded Skirmish", 419, 536, 250, 56, "skirmish", { size: 21, symbol: "attack" });
     button("Company Roster", 80, 603, 324, 49, "roster", { size: 21 });
     button("Field Manual", 419, 603, 250, 49, "help", { size: 21 });
-    label("12 battles  /  6 heroes", 80, 706, 18, "#d5b59a");
+    button("Difficulty · " + Campaign.DIFFICULTIES[view.difficulty] + "  [D]", 80, 668, 324, 43, "difficulty", { size: 20 });
+    label("12 battles  /  6 heroes", 419, 690, 18, "#d5b59a");
     button(view.muted ? "Sound Off" : "Sound On", 1091, 694, 135, 39, "mute");
   }
 
@@ -615,7 +616,7 @@
 
   const grounds = {
     plain: ["#716858", "#575447"], forest: ["#4c594a", "#2e4139"], hill: ["#84755e", "#5c5146"],
-    river: ["#387284", "#234f62"], bridge: ["#806143", "#4c392e"], wall: ["#544d49", "#3e3938"],
+    wall: ["#544d49", "#3e3938"],
     burning: ["#744c3d", "#4c362e"], ash: ["#777376", "#565359"], road: ["#927b60", "#6a5b4c"],
     gate: ["#756a59", "#50483f"], shrine: ["#68695c", "#4e5450"],
   };
@@ -627,18 +628,60 @@
       [x + w * .79, y + h * .34], [x + w * .33, y + h * .58]], lit);
   }
 
+  function riverWater(seed) {
+    box(0, 0, 66, 66, gradient(0, 0, 66, 0, [[0, "#526b65"], [.09, "#558c8d"], [.19, "#347887"],
+      [.46, "#275970"], [.68, "#326d81"], [.9, "#48878b"], [1, "#687e6a"]]));
+    for (const bank of [0, 66]) {
+      const inward = bank === 0 ? 1 : -1;
+      const foam = offset => bank + inward * offset;
+      path([[foam(3), 0], [foam(5), 11], [foam(4), 23], [foam(8), 34],
+        [foam(6), 44], [foam(4), 52], [foam(3), 66]], null, "#b8ede095", 2);
+      for (let i = 0; i < 7; i++) {
+        const y = i * 10 + swirl(seed + bank, i) * 4;
+        path([[foam(4), y], [foam(8), y + 3], [foam(9 + swirl(seed, i) * 4), y + 8]], null, "#d1f7e7a3", 1.5);
+      }
+    }
+    for (let i = 0; i < 5; i++) {
+      const x = 17 + swirl(seed, i + 41) * 32, y = i * 13 + 2;
+      path([[x, y], [x + 2, y + 5], [x + 1, y + 10]], null, "#8fd2cf50", 1.3);
+    }
+  }
+
+  function bridgeDeck(seed) {
+    box(0, 13, 66, 46, "#151b20aa");
+    for (let i = 0; i < 6; i++) {
+      const y = 15 + i * 6.5;
+      box(0, y, 66, 5.9, i % 2 ? "#99724f" : "#ad8358");
+      rule(0, y + .75, 66, "#e9bf826f");
+      const x = swirl(seed, 52 + i) * 22;
+      path([[x, y + 3], [x + 20, y + 3.6], [x + 36, y + 2.9]], null, "#53382e7d", 1);
+    }
+    for (const y of [11, 53]) {
+      box(0, y, 66, 4.5, "#483023");
+      rule(0, y, 66, "#e1b680");
+      for (const x of [4, 33, 62]) {
+        box(x - 1.8, y - 2.5, 3.6, 8, "#c09766", "#483023");
+        box(x - .5, y + 1.2, 1, 1, "#352926");
+      }
+    }
+  }
+
   function terrainTile(type, seed, x, y, s) {
     g.save();
     g.translate(x, y);
     g.scale(s / 66, s / 66);
     g.beginPath(); g.rect(0, 0, 66, 66); g.clip();
+    if (type === "river" || type === "bridge") {
+      riverWater(seed);
+      if (type === "bridge") bridgeDeck(seed);
+      g.restore();
+      return;
+    }
     const [high, low] = grounds[type];
     box(0, 0, 66, 66, gradient(0, 0, 53, 66, [[0, high], [1, low]]));
-    if (type !== "river") {
-      for (let i = 0; i < 87; i++) {
-        const nx = swirl(seed, i * 3) * 66, ny = swirl(seed, i * 3 + 1) * 66;
-        box(nx, ny, .55 + swirl(seed, i * 3 + 2) * 3, .65, i % 3 === 0 ? "#241e1d45" : "#e3c49726");
-      }
+    for (let i = 0; i < 87; i++) {
+      const nx = swirl(seed, i * 3) * 66, ny = swirl(seed, i * 3 + 1) * 66;
+      box(nx, ny, .55 + swirl(seed, i * 3 + 2) * 3, .65, i % 3 === 0 ? "#241e1d45" : "#e3c49726");
     }
     switch (type) {
       case "plain":
@@ -668,32 +711,6 @@
         rock(22, 18, 20, 14, "#b5a184", "#60554b");
         rock(41, 33, 12, 8, "#a08b72", "#524c45");
         rock(8, 43, 12, 6, "#8d7f65", "#5b5146");
-        break;
-      case "river":
-        box(0, 0, 66, 66, gradient(0, 0, 66, 0, [[0, "#546e65"], [.08, "#659e97"], [.17, "#3f878f"], [.30, "#286079"],
-          [.58, "#336d84"], [.79, "#2b5970"], [.92, "#45818a"], [1, "#738c73"]]));
-        for (let index = 0; index < 8; index++) {
-          const pos = index * 9 + 3;
-          path([[2, pos], [6, pos + 5], [5 + swirl(seed, index) * 6, pos + 10]], null, "#c4d7a375", 1.6);
-          path([[62, pos], [59, pos + 6], [64, pos + 12]], null, "#a0cfb794", 1.3);
-        }
-        path([[4, 0], [7, 6], [4, 12], [10, 24], [11, 31], [8, 41], [4, 50], [5, 61], [4, 66]], null, "#c0d9c17a", 1.8);
-        path([[61, 0], [58, 10], [61, 18], [56, 30], [55, 39], [61, 54], [60, 61], [61, 66]], null, "#a1cdb468", 1.8);
-        break;
-      case "bridge":
-        box(0, 5, 66, 55, "#302926");
-        for (let i = 0; i < 9; i++) {
-          const px = i * 7.5;
-          box(px, 9, 6.8, 48, i % 2 ? "#876144" : "#9a7452");
-          path([[px + 1, 11], [px + 2.5, 35], [px + 1.7, 53]], null, "#dbab7266", .9);
-          box(px + 3.7, 8, 1.2, 2.2, "#382c29");
-          box(px + 3.7, 55, 1.2, 2.2, "#382c29");
-        }
-        for (const py of [6, 59]) {
-          box(0, py, 66, 5, "#372a27");
-          box(0, py, 66, 1.4, "#ba9065");
-          for (const px of [2, 32, 62]) box(px, py - 2, 3, 8, "#a2815c", "#523b30");
-        }
         break;
       case "wall":
         box(1, 8, 64, 51, "#2c2728");
@@ -813,6 +830,16 @@
       [to[0] - size * Math.cos(angle + .55), to[1] - size * Math.sin(angle + .55)]], color);
   }
 
+  function paintThreat(board) {
+    for (const key of view.threatTiles) {
+      const [tx, ty] = key.split(",").map(Number);
+      const [x, y] = tilePosition(board, { x: tx, y: ty });
+      const s = board.size;
+      box(x + 1, y + 1, s - 2, s - 2, "#af382d48");
+      corners(x + 6, y + 6, s - 12, s - 12, "#e06c6099", 6, 1.7);
+    }
+  }
+
   function paintRanges(board, hint) {
     const moves = view.view?.moves;
     const attacks = view.view?.attacks ?? [];
@@ -831,8 +858,8 @@
     }
     for (const tile of attacks) {
       const [x, y] = tilePosition(board, tile);
-      if (!moves?.has(tileKey(tile))) box(x + 3, y + 3, s - 6, s - 6, "#ad453b20");
-      corners(x + 3, y + 3, s - 6, s - 6, "#f39070c7", 7, 1.75);
+      corners(x + 3, y + 3, s - 6, s - 6, "#4a2226", 11, 4);
+      corners(x + 3, y + 3, s - 6, s - 6, "#ff957e", 11, 2.2);
     }
     if (view.ability && view.ability !== "basic") {
       for (const { tile } of targets.values()) {
@@ -863,34 +890,59 @@
     arrow(points.at(-2), points.at(-1), 17, "#ccffec");
   }
 
-  function paintIntents(board) {
-    if (!view.intents.length) return;
+  const intentStyles = {
+    attack: { label: "ATK", color: "#ffa381", border: "#f17b61" },
+    move: { label: "MOVE", color: "#ffd48b", border: "#cb9962" },
+    ability: { label: "CAST", color: "#ffe2a7", border: "#e5a85f" },
+    hold: { label: "HOLD", color: "#f1c3a0", border: "#b78069" },
+  };
+
+  function paintIntents(board, intents) {
+    const markers = new Map();
     g.save();
-    for (const intent of view.intents) {
-      const unit = view.battle.units.find(entry => entry.id === intent.unitId);
-      if (!unit || !active(unit) || !intent.targetTile || sameTile(unit, intent.targetTile)) continue;
-      const start = tilePosition(board, unit, true), end = tilePosition(board, intent.targetTile, true);
+    g.lineJoin = "round";
+    g.lineCap = "round";
+    for (const unit of view.battle.units) {
+      const intent = intents.get(unit.id);
+      if (!active(unit) || !intent?.targetTile) continue;
+      const target = intent.targetTile;
+      const { color } = intentStyles[intent.action];
+      const start = unitPosition(board, unit);
+      const end = tilePosition(board, target, true);
       const angle = Math.atan2(end[1] - start[1], end[0] - start[0]);
       const dx = Math.cos(angle), dy = Math.sin(angle);
-      const a = [start[0] + dx * 17, start[1] + dy * 17];
-      const b = [end[0] - dx * 13, end[1] - dy * 13];
-      const attack = intent.action === "attack" || intent.action === "ability";
-      const lineColor = attack ? "#f4a081dc" : "#ebb19795";
-      g.setLineDash(attack ? [7, 6] : [3, 7]);
-      path([a, b], null, "#47241fb3", 4);
-      path([a, b], null, lineColor, 2);
+      const close = Combat.manhattan(unit.x, unit.y, target.x, target.y) === 1;
+      const side = close ? board.size * .42 : 0;
+      const offsetX = unit.x === target.x ? (unit.x === 0 ? side : -side) : 0;
+      const offsetY = unit.y === target.y ? (unit.y === view.battle.map.height - 1 ? -side : side) : 0;
+      const points = sameTile(unit, target) ?
+        [[start[0] - 16, start[1] + 13], [start[0] + 22, start[1] + 14], [end[0] + 22, end[1] - 8]] :
+        [[start[0] + dx * 14 + offsetX, start[1] + dy * 14 + offsetY],
+          [end[0] - dx * 19 + offsetX, end[1] - dy * 19 + offsetY]];
+      path(points, null, "#29191deb", 7);
+      g.setLineDash(intent.action === "move" ? [4, 7] : [8, 6]);
+      path(points, null, color, 3.2);
       g.setLineDash([]);
-      arrow(a, b, 8, lineColor);
+      arrow(points.at(-2), points.at(-1), 15, "#29191d");
+      arrow(points.at(-2), points.at(-1), 11, color);
+      const key = tileKey(target);
+      if (!markers.has(key) || intent.action === "attack") markers.set(key, { target, color });
+    }
+    const pulse = (1 + Math.sin(time / 190)) / 2;
+    for (const { target, color } of markers.values()) {
+      const [x, y] = tilePosition(board, target);
       const s = board.size;
-      const [x, y] = tilePosition(board, intent.targetTile);
-      corners(x + 6, y + 6, s - 12, s - 12, lineColor, 10, 1.6);
-      diamond(x + s - 10, y + 10, 4.5, lineColor, "#502e2b");
+      corners(x + 9, y + 9, s - 18, s - 18, "#341e22", 10, 3.4);
+      corners(x + 9, y + 9, s - 18, s - 18, color, 10, 2);
+      g.globalAlpha = .75 - pulse * .4;
+      oval(x + s - 13, y + 13, 7 + pulse * 4, 7 + pulse * 4, null, color, 2.5);
+      g.globalAlpha = 1;
+      diamond(x + s - 13, y + 13, 5.5, color, "#402325");
     }
     g.restore();
   }
 
   const statusColors = { burn: "#ffab70", shield: "#addfff", mark: "#ffe08f", stun: "#ffe8a2", inspired: "#dac0ff" };
-  const intentIcons = { attack: "attack", ability: "ability", move: "move", hold: "hold" };
 
   function statusList(unit) {
     return Object.keys(statusColors).filter(key => unit.status[key] || (key === "stun" && unit.stunnedThisTurn));
@@ -918,7 +970,6 @@
     const spent = onTurn && unit.ap === 0 && !unit.role;
     const color = enemy ? "#f09268" : "#94e7cc";
     const selected = unit.id === (view.battle.phase === "enemy" ? view.actingId : view.selectedId);
-    const intent = view.intents.find(entry => entry.unitId === unit.id);
     if (!unit.alive) {
       if (Combat.unitAt(view.battle, unit.x, unit.y)) return;
       g.globalAlpha = .68;
@@ -971,21 +1022,43 @@
       oval(bx, by, 6.8, 6.6, "#251b21", "#9c765d");
       icon(key, bx, by, 11, statusColors[key]);
     });
-    if (intent) {
-      const px = x + s * .02, py = y - s * .39;
-      oval(px, py, 10, 10, "#422522", "#ec9676", 1.2);
-      icon(intentIcons[intent.action], px, py, 15, "#ffd7a9");
-    }
+  }
+
+  function drawIntentBadge(board, unit, intent) {
+    const action = intent?.action ?? "hold";
+    const style = intentStyles[action];
+    const [x, y] = unitPosition(board, unit);
+    const cy = y - board.size * .53;
+    g.beginPath();
+    g.roundRect(x - 28, cy - 11, 56, 22, 11);
+    g.fillStyle = "#23171cf5";
+    g.fill();
+    g.lineWidth = unit.id === view.actingId ? 2.8 : 1.8;
+    g.strokeStyle = style.border;
+    g.stroke();
+    icon(action, x - 16.5, cy, 17, style.color);
+    label(style.label, x + 7.5, cy, 13, style.color, { align: "center", weight: 850 });
   }
 
   function drawFloating(board) {
     for (const number of view.floats) {
       const age = time - number.start;
       if (age < 0 || age >= 1270) continue;
-      const [x, y] = tilePosition(board, number, true);
       g.globalAlpha = 1 - Math.max(0, (age - 790) / 480);
-      label(number.label, x, y - 28 - age * .039 - number.stack * 17, number.large ? 27 : 17, number.color,
-        { weight: 850, align: "center", outline: "#241a1b" });
+      if (number.banner) {
+        const x = board.x + view.battle.map.width * board.size / 2;
+        const y = board.y + 48 - age * .024;
+        path([[x - 164, y - 20], [x + 164, y - 20], [x + 155, y], [x + 164, y + 20],
+          [x - 164, y + 20], [x - 155, y]], "#482321f5", "#e2a464", 2);
+        label(number.label, x, y, 25, number.color, { weight: 850, align: "center" });
+      } else {
+        const [x, y] = tilePosition(board, number, true);
+        const margin = board.size * .7;
+        const rise = (number.aboveIntent ? board.size * .91 : 28) + age * .039 + number.stack * 17;
+        label(number.label, clamp(x, board.x + margin, board.x + view.battle.map.width * board.size - margin),
+          Math.max(board.y + 15, y - rise), number.large ? 27 : 17, number.color,
+          { weight: 850, align: "center", outline: "#241a1b" });
+      }
     }
     g.globalAlpha = 1;
   }
@@ -999,19 +1072,22 @@
     for (let y = 0; y < height; y++) label(String(y + 1), board.x - 16, board.y + (y + .5) * s, 15, dust, { align: "center" });
     box(board.x - 2, board.y - 2, width * s + 4, height * s + 4, "#1c1515", "#bf9a69");
     g.save();
-    g.beginPath(); g.rect(board.x, board.y, width * s, height * s); g.clip();
     const shakeAge = view.shake && time - view.shake.start;
     if (view.shake && shakeAge >= 0 && shakeAge < 240) {
       const power = view.shake.power * (1 - shakeAge / 240);
       g.translate(Math.sin(shakeAge / 9) * power, Math.cos(shakeAge / 12) * power * .55);
     }
+    g.save();
+    g.beginPath(); g.rect(board.x, board.y, width * s, height * s); g.clip();
     drawTerrain(battle.map, board);
     terrainEffects(battle, board);
     const centerX = board.x + width * s / 2, centerY = board.y + height * s / 2;
     box(board.x, board.y, width * s, height * s,
       radial(centerX, centerY, width * s * .62, [[.55, "#37251900"], [1, "#29202b5c"]]));
+    paintThreat(board);
     paintRanges(board, hint);
-    paintIntents(board);
+    const intents = new Map(view.intents.map(intent => [intent.unitId, intent]));
+    paintIntents(board, intents);
     if (hint) {
       const [hx, hy] = tilePosition(board, hint);
       box(hx + 1, hy + 1, s - 2, s - 2, null, "#fff2bb", 1.8);
@@ -1019,6 +1095,10 @@
     paintPath(board, view.pathOverride ?? hint);
     const ordered = battle.units.filter(unit => !unit.escaped).sort((a, b) => Number(a.alive) - Number(b.alive) || a.y - b.y);
     ordered.forEach(unit => unitOnBoard(board, unit, hint));
+    g.restore();
+    for (const unit of ordered) {
+      if (unit.alive && unit.side === "enemy") drawIntentBadge(board, unit, intents.get(unit.id));
+    }
     drawFloating(board);
     g.restore();
     corners(board.x - 3, board.y - 3, width * s + 6, height * s + 6, "#c19160", 11, 1.4);
@@ -1035,7 +1115,8 @@
       escape: ["THROUGH THE GATES", "Evacuate all surviving heroes  •  " + battle.turnLimit + "-turn limit"],
     };
     const [title, note] = objectives[type];
-    return [view.objectiveTitle ?? title, note];
+    const wave = battle.map.reinforcements?.[0];
+    return [view.objectiveTitle ?? title, note + (wave ? "  •  Reinforcements T" + wave.turn : "")];
   }
 
   function battleHeader(battle) {
@@ -1047,12 +1128,15 @@
     path(banner, gradient(0, 21, 0, 67, [[0, "#68322a"], [1, "#402121"]]), "#b47950", 1.2);
     const [title, note] = objectiveLabels(battle);
     label(title, 542, 36, 27, "#ffe1a0", { family: serif, align: "center", weight: 850, width: 490 });
-    label(note, 542, 57, 16, "#f6d0ad", { align: "center" });
-    label("TURN " + battle.turn, 828, 33, 23, light, { weight: 820 });
-    label(battle.phase === "enemy" ? "ENEMY PHASE" : "YOUR PHASE", 828, 55, 16, battle.phase === "enemy" ? red : teal, { weight: 850 });
-    button("End Turn", 970, 24, 132, 39, "end", { primary: true, enabled: battle.phase === "player" && !battle.result && time >= view.busyUntil });
-    button(view.muted ? "Muted" : "Sound", 1110, 24, 80, 39, "mute", { size: 16 });
-    button("Help", 1197, 24, 55, 39, "help", { size: 16 });
+    label(note, 542, 57, 16, "#f6d0ad", { align: "center", width: 490 });
+    label("TURN " + battle.turn, 819, 33, 23, light, { weight: 820 });
+    label(battle.phase === "enemy" ? "ENEMY PHASE" : "YOUR PHASE", 819, 55, 15, battle.phase === "enemy" ? red : teal, { weight: 850 });
+    button("Threat", 931, 24, 88, 39, "threat", { size: 16, primary: view.threatOn });
+    if (view.threatOn) oval(1008, 43.5, 3, 3, "#ffcb88");
+    button("End Turn", 1025, 24, 98, 39, "end", { size: 17, primary: true,
+      enabled: battle.phase === "player" && !battle.result && time >= view.busyUntil });
+    button(view.muted ? "Muted" : "Sound", 1129, 24, 66, 39, "mute", { size: 15 });
+    button("Help", 1201, 24, 51, 39, "help", { size: 15 });
   }
 
   function drawQueue(battle) {
@@ -1060,22 +1144,24 @@
     tracked("TURN ORDER", 32, 97, 16, 1.3, dust);
     const ordered = battle.units.filter(unit => !unit.role).sort((a, b) => b.speed - a.speed ||
       (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    const stride = Math.min(61, Math.floor(786 / ordered.length));
+    const w = stride - 5;
     ordered.forEach((unit, index) => {
-      const x = 158 + index * 61;
+      const x = 158 + index * stride;
       const selected = unit.id === (battle.phase === "enemy" ? view.actingId : view.selectedId);
-      const hovered = hit("queue", unit.id, unit.name, x, 80, 56, 34, active(unit) && battle.phase === "player" &&
+      const hovered = hit("queue", unit.id, unit.name, x, 80, w, 34, active(unit) && battle.phase === "player" &&
         !battle.result && time >= view.busyUntil);
       const enemy = unit.side === "enemy";
-      box(x, 81, 56, 32, selected ? "#5d4b34" : enemy ? "#402922" : "#293d38",
+      box(x, 81, w, 32, selected ? "#5d4b34" : enemy ? "#402922" : "#293d38",
         selected || hovered ? gold : enemy ? "#80513e" : "#4c7569");
       g.save();
-      g.beginPath(); g.rect(x + 1, 82, 36, 29); g.clip();
-      figure(unit, x + 18, 98, 39, !active(unit));
+      g.beginPath(); g.rect(x + 1, 82, w - 20, 29); g.clip();
+      figure(unit, x + (w - 20) / 2, 98, 39, !active(unit));
       g.restore();
-      label(unit.escaped ? "✓" : String(unit.speed), x + 44, 97, 15, active(unit) ? light : dim, { align: "center" });
+      label(unit.escaped ? "✓" : String(unit.speed), x + w - 12, 97, 15, active(unit) ? light : dim, { align: "center" });
       if (!unit.alive) {
-        path([[x + 4, 82], [x + 51, 112]], null, "#ffc0a0b5", 2);
-        path([[x + 51, 82], [x + 4, 112]], null, "#ffc0a0b5", 2);
+        path([[x + 4, 82], [x + w - 5, 112]], null, "#ffc0a0b5", 2);
+        path([[x + w - 5, 82], [x + 4, 112]], null, "#ffc0a0b5", 2);
       }
     });
     const living = battle.units.filter(active);
@@ -1195,7 +1281,7 @@
     const intent = view.intents.find(entry => entry.unitId === target?.id) ??
       view.intents.find(entry => entry.action === "attack") ?? view.intents[0];
     if (intent) {
-      icon(intentIcons[intent.action], x + 21, 613, 16, "#f6aa8a");
+      icon(intent.action, x + 21, 613, 16, "#f6aa8a");
       label(intent.text, x + 34, 613, 16, light, { width: w - 46 });
     } else {
       label("No immediate enemy actions.", x + 12, 613, 16, dust);
@@ -1226,11 +1312,12 @@
     const hint = view.keyboard ? view.cursor : view.hover;
     const terrain = hint && Terrain.terrainAt(battle.map, hint.x, hint.y);
     const terrainText = terrain ? terrain.name + (terrain.cover ? " +20% cover" : terrain.heal ? " +2 HP" : terrain.elevation ? " / High ground" : "") : "";
-    const hints = ["Tab · Hero", "WASD · Cursor", "Enter · Act", "1–4 · Actions", "U · Undo", "Space · End", "Esc · Back"];
+    const hints = ["Tab · Hero", "WASD · Cursor", "Enter · Act", "1–4 · Actions", "T · Threat", "U · Undo", "Space · End", "Esc · Back"];
     if (view.mode === "skirmish") hints.push("R · Reroll");
     let x = 32;
     for (const text of hints) {
-      label(text, x, 771, 16, text.includes("Undo") && view.undo ? teal : dust);
+      const enabled = (text.includes("Undo") && view.undo) || (text.includes("Threat") && view.threatOn);
+      label(text, x, 771, 16, enabled ? teal : dust);
       x += g.measureText(text).width + 22;
     }
     if (terrainText) label(terrainText, 1247, 771, 16, gold, { align: "right", width: 1243 - x });
@@ -1367,11 +1454,11 @@
     wrapped(map.intro, x + 23, y + 154, w - 46, 5, 18, dust, 24);
     const party = view.save.completed.length;
     label("OBJECTIVE", x + 23, y + 279, 16, gold, { weight: 820 });
-    wrapped(entry.objectiveText, x + 23, y + 304, w - 46, 3, 18, light, 24);
+    wrapped(entry.objectiveText, x + 23, y + 297, w - 46, 4, 18, light, 22);
     label(complete ? "Cleared / replay available" : unlocked ? "First victory  /  +" + entry.reward.xp + " XP per hero" :
       "Clear " + (Campaign.CAMPAIGN[index - 1]?.title ?? "the previous battle") + " to unlock",
-    x + 23, y + 374, 16, unlocked ? teal : dust, { width: w - 46 });
-    button(complete ? "Replay Battle" : unlocked ? "Deploy Company" : "Battle Locked", x + 22, y + 399, w - 44, 49, "deploy",
+    x + 23, y + 385, 16, unlocked ? teal : dust, { width: w - 46 });
+    button(complete ? "Replay Battle" : unlocked ? "Deploy Company" : "Battle Locked", x + 22, y + 408, w - 44, 49, "deploy",
       { primary: true, enabled: unlocked, size: 20, symbol: unlocked ? "banner" : "lock" });
     label(party + " of 12 cleared" + (!current ? "  /  Campaign complete" : ""), x + 23, y + 478, 17, dust, { width: w - 46 });
   }
@@ -1395,7 +1482,7 @@
 
   function drawCampaignMapScreen() {
     backdrop();
-    pageHeader("The Ashen Marches", "Campaign map  /  Follow the road from Emberwake to the last gates.");
+    pageHeader("The Ashen Marches", "Campaign map  /  " + Campaign.DIFFICULTIES[view.difficulty] + " difficulty");
     mapArt();
     const current = Campaign.nextBattle(view.save)?.id;
     Campaign.CAMPAIGN.forEach((entry, index) => missionNode(entry, index, entry.id === current));
@@ -1588,7 +1675,7 @@
       ["move", "Move and spend AP", "Each hero starts with two action points. Moving costs one AP and uses your movement budget. Teal tiles show where you can reach. Dots show movement cost."],
       ["attack", "Check the forecast", "Red corners show basic attack range. Hover an enemy for hit odds, damage and counter risk. Click once to target a foe, then click again or press Enter to strike."],
       ["ability", "Use the company’s abilities", "Press 1 for your basic attack or 2–4 for an ability. Choose a violet tile to cast. Check range, AP cost and cooldowns beside each action."],
-      ["banner", "Read the enemy phase", "Dashed orange arrows show enemy intentions. Forest provides cover and hills grant high ground. Shrines heal at the start of a turn. Fire spreads between rounds."],
+      ["banner", "Read the enemy phase", "Badges and dashed arrows show enemy plans. Press T to see where foes can move and strike. Watch the objective for reinforcement turns."],
     ];
     sections.forEach(([mark, title, copy], index) => {
       const x = 209 + (index % 2) * 446, y = 187 + Math.floor(index / 2) * 159;
@@ -1600,7 +1687,7 @@
     tracked("CONTROLS", 210, 533, 17, 1.5, gold);
     label("Tab  Next hero     Arrows / WASD  Cursor     Enter  Confirm     Space  End turn", 210, 569, 18, light);
     label("U  Undo move     Esc  Cancel / pause     H  Help     M  Sound     R  Reroll skirmish", 210, 603, 18, light);
-    wrapped("Undo is available until you attack, cast, or end the turn. Beat each map’s objective before time runs out.",
+    wrapped("D cycles difficulty on the title screen. Undo is available until you attack, cast, or end the turn.",
       210, 653, 854, 2, 17, teal, 22);
   }
 
