@@ -589,7 +589,7 @@
     knot(315, 401, 469, "#bc875a");
     wrapped("Lead six heroes across a kingdom buried in ash. Read the enemy’s next move and keep the company standing.", 80, 442, 489, 3, 21, "#f3ddc2", 29);
     button(view.save.completed.length ? "Continue Campaign" : "Begin Campaign", 80, 536, 324, 56, "campaign", { primary: true, size: 24, symbol: "banner" });
-    button("Seeded Skirmish", 419, 536, 250, 56, "skirmish", { size: 21, symbol: "attack" });
+    button("Skirmish · Best Wave " + view.bestWave, 419, 536, 250, 56, "skirmish", { size: 17, symbol: "attack" });
     button("Company Roster", 80, 603, 324, 49, "roster", { size: 21 });
     button("Field Manual", 419, 603, 250, 49, "help", { size: 21 });
     button("Difficulty · " + Campaign.DIFFICULTIES[view.difficulty] + "  [D]", 80, 668, 324, 43, "difficulty", { size: 20 });
@@ -835,7 +835,7 @@
       const [tx, ty] = key.split(",").map(Number);
       const [x, y] = tilePosition(board, { x: tx, y: ty });
       const s = board.size;
-      box(x + 1, y + 1, s - 2, s - 2, "#af382d48");
+      box(x + 1, y + 1, s - 2, s - 2, "#af382d24");
       corners(x + 6, y + 6, s - 12, s - 12, "#e06c6099", 6, 1.7);
     }
   }
@@ -1053,10 +1053,12 @@
         label(number.label, x, y, 25, number.color, { weight: 850, align: "center" });
       } else {
         const [x, y] = tilePosition(board, number, true);
-        const margin = board.size * .7;
+        const margin = Math.max(board.size * .7, number.combo ? 85 : 0);
         const rise = (number.aboveIntent ? board.size * .91 : 28) + age * .039 + number.stack * 17;
+        const top = board.y + 15;
+        const floatY = number.combo && y - rise < top ? top + number.stack * 17 : Math.max(top, y - rise);
         label(number.label, clamp(x, board.x + margin, board.x + view.battle.map.width * board.size - margin),
-          Math.max(board.y + 15, y - rise), number.large ? 27 : 17, number.color,
+          floatY, number.large ? 27 : number.combo ? 20 : 17, number.color,
           { weight: 850, align: "center", outline: "#241a1b" });
       }
     }
@@ -1123,20 +1125,34 @@
     iron(19, 16, 1242, 55, "#a07956");
     icon("banner", 40, 37, 24, gold);
     label("ASHFALL BANNER", 58, 34, 19, gold, { family: serif, weight: 800 });
-    label(view.mode === "skirmish" ? "SKIRMISH  /  SEED " + view.battleSeed : battle.map.name, 58, 54, 16, dust, { width: 220 });
-    const banner = [[276, 20], [808, 20], [798, 42], [808, 67], [276, 67], [286, 42], [276, 20]];
+    label(view.mode === "skirmish" ? "SKIRMISH WAVE " + battle.wave : battle.map.name, 58, 54, 16, dust, { width: 194 });
+    const bannerLeft = 262, bannerRight = 752;
+    const bannerCenter = (bannerLeft + bannerRight) / 2;
+    const bannerText = { align: "center", width: bannerRight - bannerLeft - 24 };
+    const banner = [[bannerLeft, 20], [bannerRight, 20], [bannerRight - 10, 42], [bannerRight, 67],
+      [bannerLeft, 67], [bannerLeft + 10, 42], [bannerLeft, 20]];
     path(banner, gradient(0, 21, 0, 67, [[0, "#68322a"], [1, "#402121"]]), "#b47950", 1.2);
     const [title, note] = objectiveLabels(battle);
-    label(title, 542, 36, 27, "#ffe1a0", { family: serif, align: "center", weight: 850, width: 490 });
-    label(note, 542, 57, 16, "#f6d0ad", { align: "center", width: 490 });
-    label("TURN " + battle.turn, 819, 33, 23, light, { weight: 820 });
-    label(battle.phase === "enemy" ? "ENEMY PHASE" : "YOUR PHASE", 819, 55, 15, battle.phase === "enemy" ? red : teal, { weight: 850 });
-    button("Threat", 931, 24, 88, 39, "threat", { size: 16, primary: view.threatOn });
-    if (view.threatOn) oval(1008, 43.5, 3, 3, "#ffcb88");
-    button("End Turn", 1025, 24, 98, 39, "end", { size: 17, primary: true,
+    const mutator = Combat.MUTATORS[battle.mutator];
+    label(title, bannerCenter, mutator ? 29 : 36, mutator ? 21 : 27, "#ffe1a0",
+      { ...bannerText, family: serif, weight: 850 });
+    label(note, bannerCenter, mutator ? 45 : 57, mutator ? 13 : 16, "#f6d0ad", bannerText);
+    if (mutator) label(mutator.name + "  ·  " + mutator.effect, bannerCenter, 59, 14, gold,
+      { ...bannerText, weight: 800 });
+
+    const turnX = 763;
+    label("TURN " + battle.turn, turnX, 33, 23, light, { weight: 820 });
+    label(battle.phase === "enemy" ? "ENEMY PHASE" : "YOUR PHASE", turnX, 55, 15,
+      battle.phase === "enemy" ? red : teal, { weight: 850 });
+
+    const buttonY = 24, buttonHeight = 39;
+    button("Threat", 892, buttonY, 74, buttonHeight, "threat", { size: 16, primary: view.threatOn });
+    if (view.threatOn) oval(929, 56, 2.5, 2.5, "#ffcb88");
+    button("End Turn", 971, buttonY, 100, buttonHeight, "end", { size: 16, primary: true,
       enabled: battle.phase === "player" && !battle.result && time >= view.busyUntil });
-    button(view.muted ? "Muted" : "Sound", 1129, 24, 66, 39, "mute", { size: 15 });
-    button("Help", 1201, 24, 51, 39, "help", { size: 15 });
+    button(view.enemySpeed + "x", 1076, buttonY, 42, buttonHeight, "speed", { size: 16 });
+    button(view.muted ? "Muted" : "Sound", 1123, buttonY, 70, buttonHeight, "mute", { size: 15 });
+    button("Help", 1198, buttonY, 54, buttonHeight, "help", { size: 15 });
   }
 
   function drawQueue(battle) {
@@ -1223,6 +1239,29 @@
     return hoveredAction;
   }
 
+  function forecastReasons(reasons, x, y, width) {
+    const isCombo = reason => /^(Mark(?:ed)?|Flank)\b/.test(reason);
+    const ordered = [...reasons.filter(isCombo), ...reasons.filter(reason => !isCombo(reason))];
+    font(16, 520);
+    const separator = "  •  ";
+    const gap = g.measureText(separator).width;
+    let left = x, row = 0;
+    for (const reason of ordered) {
+      const text = reason.replace("Cover ", "Forest ").replace("Range falloff", "Distance");
+      const size = g.measureText(text).width;
+      if (left > x && left + gap + size > x + width) {
+        if (++row >= 3) break;
+        left = x;
+      }
+      if (left > x) {
+        label(separator, left, y + row * 16, 16, dust, { weight: 520 });
+        left += gap;
+      }
+      label(text, left, y + row * 16, 16, isCombo(reason) ? gold : dust, { weight: 520, width: x + width - left });
+      left += size;
+    }
+  }
+
   function forecastPanel(hoveredAction) {
     const x = 927, y = 409, w = 334, h = 159;
     iron(x, y, w, h, extra.preview?.profile?.valid ? "#ca9360" : "#82664d");
@@ -1250,9 +1289,7 @@
       const reasons = [...profile.reasons];
       if (target.armor) reasons.push("Armor " + Math.max(0, target.armor - (ability?.pierce ?? 0)));
       if (profile.shield) reasons.push("Shield " + profile.shield);
-      const why = reasons.length ? reasons.map(reason => reason.replace("Cover ", "Forest ")
-        .replace("Range falloff", "Distance").replaceAll(" ", "\u00a0")).join("  •  ") : "Clear line  •  Base accuracy 82%";
-      wrapped(why, x + 12, y + 120, w - 24, 3, 16, dust, 16);
+      forecastReasons(reasons.length ? reasons : ["Clear line", "Base accuracy 82%"], x + 12, y + 120, w - 24);
     } else if (plan || hoveredAction) {
       const entry = plan?.ability ?? hoveredAction;
       label(entry.name, x + 12, y + 39, 22, light, { family: serif });
@@ -1311,7 +1348,8 @@
     box(19, 758, 1242, 26, "#181617", "#765840");
     const hint = view.keyboard ? view.cursor : view.hover;
     const terrain = hint && Terrain.terrainAt(battle.map, hint.x, hint.y);
-    const terrainText = terrain ? terrain.name + (terrain.cover ? " +20% cover" : terrain.heal ? " +2 HP" : terrain.elevation ? " / High ground" : "") : "";
+    const shrineHeal = (terrain?.heal ?? 0) * (Combat.MUTATORS[battle.mutator]?.shrineMultiplier ?? 1);
+    const terrainText = terrain ? terrain.name + (terrain.cover ? " +20% cover" : shrineHeal ? " +" + shrineHeal + " HP" : terrain.elevation ? " / High ground" : "") : "";
     const hints = ["Tab · Hero", "WASD · Cursor", "Enter · Act", "1–4 · Actions", "T · Threat", "U · Undo", "Space · End", "Esc · Back"];
     if (view.mode === "skirmish") hints.push("R · Reroll");
     let x = 32;
@@ -1584,8 +1622,9 @@
     box(0, 0, W, H, gradient(0, 0, W, 0, [[0, "#1b1418e6"], [.44, "#20161bc9"], [1, "#170f1360"]]));
     atmosphere(1.1);
     corners(17, 17, W - 34, H - 34, "#ae8056b0", 25);
-    const mission = view.battle?.map.name ?? "Cinderford";
-    tracked(mission.toUpperCase() + (view.mode === "skirmish" ? "  /  SEED " + view.battleSeed : ""), 58, 65, 18, 2.2, gold);
+    if (view.mode === "skirmish") {
+      label("SKIRMISH WAVE " + view.battle.wave + "  /  SEED " + view.battleSeed, 58, 65, 18, gold, { width: 454 });
+    } else tracked(view.battle.map.name.toUpperCase(), 58, 65, 18, 2.2, gold);
     label(victory ? "VICTORY" : "DEFEAT", 50, 143, 98, victory ? "#ffe0a6" : "#f2ad96",
       { family: serif, weight: 900, outline: "#261819" });
     knot(266, 214, 396, "#c28e5d");
@@ -1607,11 +1646,18 @@
       label(String(value), x + 68, 312, 31, victory ? gold : "#f7b49a", { align: "center", family: serif, weight: 850 });
       label(name, x + 68, 344, 16, dust, { align: "center" });
     });
-    if (victory) {
-      const entry = view.mode === "campaign" ? Campaign.nextBattle(view.save) : null;
-      const next = entry ? "Next battle  /  " + entry.title : view.mode === "campaign" ? "Campaign complete" : "A new seed awaits in skirmish.";
+    if (view.mode === "skirmish") {
+      const mutator = Combat.MUTATORS[view.battle.mutator];
+      if (mutator) {
+        label(mutator.name, 64, 394, 21, gold, { weight: 800 });
+        label(mutator.effect, 64, 419, 17, dust, { width: 449 });
+      }
+      if (!victory) label("Best wave " + view.bestWave, 64, 450, 20, teal);
+    } else if (victory) {
+      const entry = Campaign.nextBattle(view.save);
+      const next = entry ? "Next battle  /  " + entry.title : "Campaign complete";
       label(next, 64, 401, 20, teal, { weight: 730 });
-    } else if (view.mode === "campaign") {
+    } else {
       wrapped("Fallen heroes return with scars. Each scar reduces maximum health by two.", 64, 398, 419, 3, 17, dust, 24);
     }
 
@@ -1644,8 +1690,8 @@
       flag(689, 480, 88, 200, .4);
     }
     if (view.mode === "skirmish") {
-      button("Return to Title", 53, 696, 242, 51, "title", { size: 20 });
-      button("Reroll Skirmish  /  R", 969, 696, 257, 51, "reroll", { primary: true, size: 20 });
+      button("Retreat to Title", 53, 696, 242, 51, "leave", { size: 20 });
+      button("Wave " + view.battle.wave + " cleared — Next Wave", 846, 696, 380, 51, "nextWave", { primary: true, size: 20 });
     } else {
       button("Return to Campaign", 965, 696, 261, 51, "finish", { primary: true, size: 20, enabled: !hero });
     }
@@ -1655,8 +1701,8 @@
     resultField(false);
     flag(656, 478, 93, 213, .45);
     button(view.mode === "campaign" ? "Return to Campaign" : "Return to Title", 53, 696, 250, 51, "leave", { size: 20 });
-    if (view.mode === "skirmish") button("Reroll  /  R", 791, 696, 174, 51, "reroll", { size: 20 });
-    button("Retry Battle", 978, 696, 248, 51, "retry", { primary: true, size: 20 });
+    if (view.mode === "skirmish") button("New Skirmish  /  R", 978, 696, 248, 51, "reroll", { primary: true, size: 20 });
+    else button("Retry Battle", 978, 696, 248, 51, "retry", { primary: true, size: 20 });
   }
 
   function scrim(x, y, w, h) {
@@ -1687,7 +1733,7 @@
     tracked("CONTROLS", 210, 533, 17, 1.5, gold);
     label("Tab  Next hero     Arrows / WASD  Cursor     Enter  Confirm     Space  End turn", 210, 569, 18, light);
     label("U  Undo move     Esc  Cancel / pause     H  Help     M  Sound     R  Reroll skirmish", 210, 603, 18, light);
-    wrapped("D cycles difficulty on the title screen. Undo is available until you attack, cast, or end the turn.",
+    wrapped("F cycles enemy animation speed (1x, 2x, 4x). D cycles difficulty on the title screen.",
       210, 653, 854, 2, 17, teal, 22);
   }
 

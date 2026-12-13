@@ -52,10 +52,11 @@ function fixture({
   rows = blankRows, roster = [heroes.knight], spawns = [point(1, 2), point(1, 3)],
   enemies = [{ type: "ember-imp", x: 2, y: 2 }], seed = 1,
   objective = { type: "rout" }, banner, reinforcements, turnLimit = 24, difficulty, battleIndex,
+  mutator,
 } = {}) {
   return Combat.createBattle({
     map: { rows, heroSpawns: spawns.slice(0, roster.length), enemyPlacements: enemies, objective, banner, reinforcements, turnLimit },
-    heroes: roster, seed, difficulty, battleIndex,
+    heroes: roster, seed, difficulty, battleIndex, mutator,
   });
 }
 
@@ -585,6 +586,40 @@ test("combo setup, shove collisions, friendly splash, and wall expiry", () => {
   deep(Combat.validateState(built), []);
 });
 
+test("combat events identify marked damage, physical flanks, and pushes into hazards", () => {
+  const options = { roster: [heroes.knight, heroes.archer], spawns: [point(1, 2), point(3, 2)],
+    enemies: [{ type: "slag-brute", x: 2, y: 2 }] };
+  const combined = fixture(options);
+  enemy(combined).status.mark = 2;
+  const events = Combat.applyAbility(combined, player(combined), "banner-lance", enemy(combined));
+  const hit = events.find(event => event.type === "hit" || event.type === "crit");
+  ok(hit.amount > 0);
+  deep(hit.combo, { markedBonus: 3, flank: true });
+
+  const markOnly = fixture({ ...options, spawns: [point(1, 2), point(1, 3)] });
+  enemy(markOnly).status.mark = 2;
+  const basicHit = Combat.resolveAttack(markOnly, player(markOnly), enemy(markOnly))[0];
+  equals(basicHit.combo, undefined);
+  player(markOnly).accuracy = -200;
+  const miss = Combat.applyAbility(markOnly, player(markOnly), "banner-lance", enemy(markOnly))
+    .find(event => event.type === "miss");
+  ok(miss);
+  equals(miss.combo, undefined);
+
+  for (const [tile, hazard, amount, targetX] of [["*", "fire", 2, 3], ["~", "river", 4, 2]]) {
+    const state = fixture({ enemies: options.enemies, rows: ["........", "........", "..." + tile + "....", "........"] });
+    const target = enemy(state);
+    const shove = Combat.applyAbility(state, player(state), "shield-drive", target);
+    const impact = shove.find(event => event.status === "hazard");
+    deep(impact.combo, { hazard });
+    equals(impact.amount, amount);
+    equals(impact.unitId, target.id);
+    equals(impact.sourceId, player(state).id);
+    equals(target.x, targetX);
+    deep(Combat.validateState(state), []);
+  }
+});
+
 test("enemy target priority, ranged spacing, fire retreat, rally, and read-only telegraphing", () => {
   const marked = fixture({ roster: [heroes.knight, heroes.duelist], spawns: [point(1, 2), point(3, 2)] });
   player(marked, 1).status.mark = 2;
@@ -689,6 +724,128 @@ test("battle difficulty changes enemy stats and preserves baseline heroes and en
   const weak = fixture({ difficulty: "story", enemies: [{ x: 2, y: 2,
     type: { ...Roster.ENEMY_TYPES["fire-hound"], hp: 7, damage: 2 } }] });
   deep([enemy(weak).hp, enemy(weak).maxHp, enemy(weak).damage], [6, 6, 2]);
+});
+
+test("skirmish waves scale health and damage and add enemies on valid free tiles", () => {
+  const options = { skirmish: true, seed: 17, mutator: null };
+  const first = Combat.createBattle(options);
+  equals(first.wave, 1);
+  equals(first.units.filter(unit => unit.side === "enemy").length, 7);
+  const laterWaves = [2, 3, 5, 6, 25];
+  for (const [index, wave] of laterWaves.entries()) {
+    const state = Combat.createBattle({ ...options, wave });
+    const foes = state.units.filter(unit => unit.side === "enemy");
+    equals(state.wave, wave);
+    deep(Combat.validateState(state), []);
+    deep(state, Combat.createBattle({ ...options, wave }));
+    equals(new Set(foes.map(unit => `${unit.x},${unit.y}`)).size, foes.length);
+    if (wave <= 6) equals(foes.length, 7 + wave - 1);
+    for (const unit of foes) {
+      const base = Roster.ENEMY_TYPES[unit.type];
+      deep([unit.hp, unit.maxHp, unit.damage],
+        [base.hp + wave - 1, base.hp + wave - 1, base.damage + Math.floor(wave / 3)]);
+      ok(Terrain.isPassable(state.map, unit.x, unit.y));
+    }
+    const variedMap = Combat.createBattle({ ...options, wave: 2, seed: index });
+    equals(variedMap.units.filter(unit => unit.side === "enemy").length, 8);
+  }
+
+  const map = Terrain.generateSkirmishMap(17);
+  map.heroSpawns[0] = point(12, 4);
+  map.tiles[4][9] = "wall";
+  map.tiles[3][12] = "river";
+  map.tiles[5][9] = "plain";
+  const state = Combat.createBattle({ ...options, map, wave: 2 });
+  deep(state.map.enemyPlacements.at(-1), { x: 9, y: 5, type: "fire-hound" });
+  equals(map.enemyPlacements.length, 7);
+  deep(Combat.validateState(state), []);
+});
+
+test("skirmish survivors keep progression and recover 30% of maximum HP between waves", () => {
+  const options = { skirmish: true, seed: 17, mutator: null };
+  const first = Combat.createBattle({ ...options, heroes: [
+    { id: heroes.knight, perks: ["roadwise"], scars: 1 }, heroes.archer, heroes.fire, heroes.healer,
+  ] });
+  const wounded = player(first);
+  Combat.gainExperience(wounded, 29);
+  wounded.hp = 9;
+  wounded.status.shield = 2;
+  wounded.cooldowns["banner-lance"] = 2;
+  const nearFull = player(first, 1);
+  nearFull.hp--;
+  const fallen = player(first, 2);
+  Combat.gainExperience(fallen, 16);
+  defeat(fallen);
+  first.result = "victory";
+  const before = Combat.snapshotState(first);
+  const roster = Combat.carrySkirmishHeroes(first);
+  const next = Combat.createBattle({ ...options, wave: 2, seed: 18, heroes: roster });
+  deep(first, before);
+  deep([player(next).hp, player(next).xp, player(next).level, player(next).maxHp],
+    [wounded.hp + Math.ceil(wounded.maxHp * .30), wounded.xp, wounded.level, wounded.maxHp]);
+  deep([player(next).move, player(next).scars, player(next).perks], [wounded.move, 1, ["roadwise"]]);
+  deep(player(next).cooldowns, {});
+  equals(player(next).status.shield, 0);
+  equals(player(next, 1).hp, nearFull.maxHp);
+  deep([player(next, 2).hp, player(next, 2).alive, player(next, 2).ap, player(next, 2).level, player(next, 2).xp],
+    [0, false, 0, fallen.level, fallen.xp]);
+  deep(Combat.validateState(next), []);
+});
+
+test("skirmish mutators roll deterministically and apply their listed effects", () => {
+  const mutators = new Set();
+  for (let seed = 0; seed < 32; seed++) {
+    const rolled = Combat.rollSkirmishMutator(seed, 3);
+    equals(rolled, Combat.rollSkirmishMutator(seed + 1, 2));
+    mutators.add(rolled);
+  }
+  deep(mutators, new Set(Object.keys(Combat.MUTATORS)));
+  const options = { skirmish: true, seed: "salt road", wave: 3, difficulty: "iron" };
+  const state = Combat.createBattle(options);
+  equals(state.mutator, Combat.rollSkirmishMutator(options.seed, options.wave));
+  deep(state, Combat.createBattle(options));
+  deep(Combat.deserializeBattle(Combat.serializeBattle(state)), state);
+  equals(Combat.createBattle({ seed: 17, wave: 3 }).mutator, null);
+
+  const baseline = Combat.createBattle({ ...options, mutator: null });
+  const iron = Combat.createBattle({ ...options, mutator: "iron-host" });
+  const swift = Combat.createBattle({ ...options, mutator: "swift-ash" });
+  for (const [index, unit] of baseline.units.entries()) {
+    const bonus = Number(unit.side === "enemy");
+    equals(iron.units[index].armor, unit.armor + bonus);
+    equals(swift.units[index].move, unit.move + bonus);
+  }
+  Combat.startSideTurn(swift, "enemy");
+  equals(enemy(swift).moveLeft, enemy(baseline).move + 1);
+
+  const clear = fixture();
+  const thin = fixture({ mutator: "thin-air" });
+  const normal = Combat.forecastAttack(clear, player(clear), enemy(clear));
+  const affected = Combat.forecastAttack(thin, player(thin), enemy(thin));
+  for (const [profile, standard] of [[affected, normal], [affected.counter, normal.counter]]) {
+    equals(profile.hitChance, standard.hitChance - 8);
+    equals(profile.critChance, standard.critChance + 6);
+    ok(reason(profile, "Thin Air"));
+  }
+
+  for (const [mutator, amount] of [[null, 2], ["generous-shrines", 4]]) {
+    const shrine = fixture({ mutator, rows: ["........", "........", ".s......", "........"] });
+    const hero = player(shrine);
+    hero.hp -= 6;
+    ok(nextRound(shrine).some(event => event.unitId === hero.id && event.status === "heal" && event.amount === amount));
+    equals(hero.hp, hero.maxHp - 6 + amount);
+  }
+
+  const fireOptions = { rows: ["........", "...#....", "..#*#...", "........", "........"],
+    enemies: [{ type: "ember-imp", x: 7, y: 4 }], seed: 0 };
+  const ordinary = fixture(fireOptions);
+  const storm = fixture({ ...fireOptions, mutator: "ember-storm" });
+  equals(storm.mutator, "ember-storm");
+  Combat.spreadBurningTiles(ordinary);
+  Combat.spreadBurningTiles(storm);
+  equals(Combat.isBurningTile(ordinary, 3, 3), false);
+  equals(Combat.isBurningTile(storm, 3, 3), true);
+  equals(storm.rngState, ordinary.rngState);
 });
 
 test("battle indices add tiered HP and heavy armor, including after serialization", () => {
@@ -1012,7 +1169,8 @@ test("AI vs AI yields a winner within 60 rounds across the campaign and skirmish
   const mapsWithArrivals = new Set();
   for (let seed = 0; seed < 42; seed++) {
     const mapId = Terrain.CAMPAIGN_MAPS[seed % 12].id;
-    const options = seed < 36 ? { mapId, seed, battleIndex: seed % 12 + 1 } : { skirmish: true, seed, battleIndex: 6 };
+    const options = seed < 36 ? { mapId, seed, battleIndex: seed % 12 + 1 } :
+      { skirmish: true, seed, battleIndex: 6, wave: seed % 2 ? 3 : 1 };
     if (seed % 11 === 0) options.heroes = [heroes.knight, heroes.healer];
     const state = Combat.createBattle(options);
     for (let round = 0; round < 60 && !state.result; round++) {

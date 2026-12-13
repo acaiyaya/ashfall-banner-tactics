@@ -11,6 +11,20 @@
   const tileKey = (x, y) => x + "," + y;
   const active = unit => unit?.alive && !unit.escaped;
   const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
+  const MUTATORS = {
+    "ember-storm": { name: "Ember Storm", effect: "+20 percentage points to fire spread", spreadBonus: .20 },
+    "iron-host": { name: "Iron Host", effect: "Enemies gain +1 armor", enemyArmor: 1 },
+    "swift-ash": { name: "Swift Ash", effect: "Enemies gain +1 movement", enemyMove: 1 },
+    "thin-air": { name: "Thin Air", effect: "All attacks have −8% hit and +6% crit", hit: -8, crit: 6 },
+    "generous-shrines": { name: "Generous Shrines", effect: "Shrines restore twice as much HP", shrineMultiplier: 2 },
+  };
+  const mutatorIds = Object.keys(MUTATORS);
+  const extraSkirmishSpawns = [
+    [9, 4, "ember-imp"], [12, 4, "ash-spearman"], [12, 3, "cinder-archer"],
+    [9, 5, "fire-hound"], [9, 3, "ash-spearman"], [11, 2, "smoke-wraith"],
+    [12, 5, "slag-brute"], [10, 6, "ember-imp"], [11, 7, "cinder-archer"],
+    [9, 6, "fire-hound"],
+  ];
 
   function createRng(seed = 0) {
     let current = Terrain.normalizeSeed(seed);
@@ -52,7 +66,12 @@
     return Object.hasOwn(state.burningTiles, tileKey(x, y));
   }
 
-  function scaleEnemyForBattle(enemy, { difficulty = "standard", battleIndex = 1 }) {
+  function rollSkirmishMutator(seed, wave) {
+    const random = createRng(Terrain.normalizeSeed(seed) + wave);
+    return mutatorIds[Math.floor(random() * mutatorIds.length)];
+  }
+
+  function scaleEnemyForBattle(enemy, { difficulty = "standard", battleIndex = 1, wave, mutator }) {
     if (difficulty === "story") {
       enemy.maxHp = Math.max(6, enemy.maxHp - 2);
       enemy.damage = Math.max(2, enemy.damage - 1);
@@ -65,12 +84,21 @@
       enemy.maxHp += 2;
       if (enemy.type === "ember-captain" || enemy.type === "slag-brute") enemy.armor++;
     } else if (battleIndex >= 5) enemy.maxHp++;
+    if (wave) {
+      enemy.maxHp += wave - 1;
+      enemy.damage += Math.floor(wave / 3);
+    }
+    enemy.armor += MUTATORS[mutator]?.enemyArmor ?? 0;
+    enemy.move += MUTATORS[mutator]?.enemyMove ?? 0;
     enemy.hp = enemy.maxHp;
     return enemy;
   }
 
   function createBattle({ mapId, map, heroes, seed = 0, skirmish = false,
-    difficulty = "standard", battleIndex = 1 } = {}) {
+    difficulty = "standard", battleIndex = 1, wave = 1,
+    mutator = skirmish ? rollSkirmishMutator(seed, wave) : null } = {}) {
+    if (skirmish && (!Number.isSafeInteger(wave) || wave < 1)) throw new Error("Invalid skirmish wave.");
+    if (mutator !== null && !Object.hasOwn(MUTATORS, mutator)) throw new Error("Unknown mutator: " + mutator);
     const source = map ?? (skirmish ? Terrain.generateSkirmishMap(seed) :
       Terrain.CAMPAIGN_MAPS.find(entry => entry.id === (mapId ?? Terrain.CAMPAIGN_MAPS[0].id)));
     if (!source) throw new Error("Unknown battle map: " + mapId);
@@ -89,12 +117,31 @@
         unit.maxHp = Math.max(1, unit.maxHp - 2 * unit.scars);
         unit.hp = unit.maxHp;
       }
+      if (skirmish && entry.hp !== undefined) {
+        unit.hp = clamp(entry.hp, 0, unit.maxHp);
+        unit.alive = unit.hp > 0;
+        unit.counterReady = unit.alive;
+      }
       return unit;
     });
+    const battleOptions = { difficulty, battleIndex, wave: skirmish ? wave : null, mutator };
+    if (skirmish && wave > 1) {
+      const placements = board.enemyPlacements ??= [];
+      const occupied = new Set([...units, ...placements, ...(board.banner ? [board.banner] : [])]
+        .map(({ x, y }) => tileKey(x, y)));
+      let remaining = wave - 1;
+      for (const [x, y, type] of extraSkirmishSpawns) {
+        const key = tileKey(x, y);
+        if (occupied.has(key) || !Terrain.isPassable(board, x, y)) continue;
+        placements.push({ x, y, type });
+        occupied.add(key);
+        if (--remaining === 0) break;
+      }
+    }
     for (const [index, placement] of (board.enemyPlacements ?? []).entries()) {
       const id = placement.id ?? placement.type + "-" + (index + 1);
       units.push(scaleEnemyForBattle(Roster.makeEnemyUnit(placement.type, placement.x, placement.y, id),
-        { difficulty, battleIndex }));
+        battleOptions));
     }
     if (board.banner) {
       const banner = Roster.makeHeroUnit({
@@ -111,7 +158,7 @@
     const state = {
       map: board, mapId: board.id ?? null, turn: 1, phase: null, units, burningTiles: {},
       raisedWalls: {}, log: [], objective: clone(board.objective ?? { type: "rout" }),
-      turnLimit: board.turnLimit ?? 60, rngState: Terrain.normalizeSeed(seed), result: null, difficulty, battleIndex,
+      turnLimit: board.turnLimit ?? 60, rngState: Terrain.normalizeSeed(seed), result: null, ...battleOptions,
     };
     for (let y = 0; y < board.height; y++) {
       for (let x = 0; x < board.width; x++) {
@@ -122,6 +169,14 @@
     if (problems.length) throw new Error("Invalid battle setup: " + problems.join("; "));
     startSideTurn(state, "player");
     return state;
+  }
+
+  function carrySkirmishHeroes(state) {
+    return state.units.filter(unit => unit.side === "player" && unit.role !== "banner")
+      .map(({ id, level, xp, hp, maxHp, perks, scars }) => ({
+        id, level, xp, perks: [...perks], scars,
+        hp: hp > 0 ? Math.min(maxHp, hp + Math.ceil(maxHp * .30)) : 0,
+      }));
   }
 
   function movementStepCost(state, unit, x, y) {
@@ -266,13 +321,16 @@
     const height = Terrain.elevationOf(state.map, attacker.x, attacker.y) -
       Terrain.elevationOf(state.map, defender.x, defender.y);
     adjust(height > 0 ? 12 : height < 0 ? -10 : 0, height > 0 ? "High ground" : "Low ground");
-    if (hasOppositeAlly(state, attacker, defender)) adjust(14, "Flank");
+    const flank = hasOppositeAlly(state, attacker, defender);
+    if (flank) adjust(14, "Flank");
     const marked = defender.status.mark > 0;
     if (marked) adjust(15, "Mark");
     if (ability?.kind !== "aoe") adjust(-Math.max(0, distance - 2) * 6, "Range falloff");
     if (attacker.status.inspired > 0) adjust(8, "Inspired");
     adjust(attacker.accuracy, attacker.side === "enemy" ? "Accuracy" : "Accuracy perk");
     adjust(-defender.evasion, "Evasion perk");
+    const mutator = MUTATORS[state.mutator];
+    adjust(mutator?.hit ?? 0, mutator?.name);
     hitChance = clamp(hitChance, 5, 95);
 
     const armor = Math.max(0, defender.armor - (ability?.pierce ?? 0));
@@ -283,12 +341,12 @@
     const rawMin = Math.max(1, baseDamage - armor - 1);
     const rawMax = Math.max(1, baseDamage - armor + 1);
     const shield = defender.status.shield;
-    const critChance = clamp(attacker.crit + (marked ? 5 : 0), 0, 50);
+    const critChance = clamp(attacker.crit + (marked ? 5 : 0) + (mutator?.crit ?? 0), 0, 50);
     return {
       valid: true, hitChance, damageMin: Math.max(0, rawMin - shield), damageMax: Math.max(0, rawMax - shield),
       critDamageMin: Math.max(0, Math.ceil(rawMin * 1.5) - shield),
       critDamageMax: Math.max(0, Math.ceil(rawMax * 1.5) - shield),
-      critChance, rawMin, rawMax, shield, counter: null, reasons, penalties, distance,
+      critChance, rawMin, rawMax, shield, counter: null, reasons, penalties, distance, markedBonus, flank,
     };
   }
 
@@ -367,9 +425,14 @@
     const raw = profile.rawMin + Math.floor(roll(state) * (profile.rawMax - profile.rawMin + 1));
     const damage = critical ? Math.ceil(raw * 1.5) : raw;
     const { amount, absorbed } = applyDamage(defender, damage);
+    const markedBonus = amount > 0 ? profile.markedBonus : 0;
+    const combo = {};
+    if (markedBonus) combo.markedBonus = markedBonus;
+    if (profile.flank) combo.flank = true;
     addEvent(events, critical ? "crit" : "hit", defender,
       attacker.name + (critical ? " critically hits " : " hits ") + defender.name + " for " + amount + ".", amount,
-      { sourceId: attacker.id, counter, hitRoll, rawDamage: damage, absorbed });
+      { sourceId: attacker.id, counter, hitRoll, rawDamage: damage, absorbed,
+        ...(markedBonus || profile.flank ? { combo } : {}) });
     markDeath(defender, events, attacker);
     return true;
   }
@@ -497,13 +560,14 @@
     addEvent(events, "move", unit, unit.name + (source ? " is pushed." : " moves."), 0, { sourceId: source?.id ?? unit.id });
     if (isBurningTile(state, x, y)) {
       applyStatus(unit, "burn", 2, unit.name + " catches fire.", events);
-      if (source) hazardDamage(unit, 2, unit.name + " lands in fire.", events, source);
+      if (source) hazardDamage(unit, 2, unit.name + " lands in fire.", events, { source, hazard: "fire" });
     }
   }
 
-  function hazardDamage(unit, power, message, events, source = null, bypassShield = false) {
+  function hazardDamage(unit, power, message, events, { source, bypassShield, hazard } = {}) {
     const { amount, absorbed } = applyDamage(unit, power, bypassShield);
-    addEvent(events, "status", unit, message, amount, { status: "hazard", absorbed, sourceId: source?.id ?? null });
+    addEvent(events, "status", unit, message, amount, { status: "hazard", absorbed, sourceId: source?.id ?? null,
+      ...(hazard ? { combo: { hazard } } : {}) });
     markDeath(unit, events, source);
   }
 
@@ -516,14 +580,14 @@
       const x = target.x + stepX;
       const y = target.y + stepY;
       if (inBounds(state, x, y) && state.map.tiles[y][x] === "river") {
-        hazardDamage(target, 4, target.name + " is battered against the riverbank.", events, source);
+        hazardDamage(target, 4, target.name + " is battered against the riverbank.", events, { source, hazard: "river" });
         if (active(target)) applyStatus(target, "stun", 1, target.name + " reels from the current.", events);
         break;
       }
       const blocker = unitAt(state, x, y);
       if (!inBounds(state, x, y) || !Terrain.isPassable(state.map, x, y) || blocker) {
-        hazardDamage(target, 2, target.name + " takes collision damage.", events, source);
-        if (blocker) hazardDamage(blocker, 1, blocker.name + " is struck by the collision.", events, source);
+        hazardDamage(target, 2, target.name + " takes collision damage.", events, { source });
+        if (blocker) hazardDamage(blocker, 1, blocker.name + " is struck by the collision.", events, { source });
         break;
       }
       enterTile(state, target, x, y, events, source);
@@ -635,6 +699,7 @@
     const events = [];
     const newFires = new Map();
     const burning = Object.entries(state.burningTiles);
+    const spreadBonus = MUTATORS[state.mutator]?.spreadBonus ?? 0;
     for (const [key, duration] of burning) {
       const [x, y] = key.split(",").map(Number);
       for (const [dx, dy] of directions) {
@@ -644,7 +709,7 @@
         if (isBurningTile(state, nextX, nextY) || newFires.has(nextKey)) continue;
         const terrain = state.map.tiles[nextY]?.[nextX];
         const chance = terrain === "forest" ? 0.38 : terrain === "plain" ? 0.13 : 0;
-        if (chance && roll(state) < chance) newFires.set(nextKey, { x: nextX, y: nextY });
+        if (chance && roll(state) < chance + spreadBonus) newFires.set(nextKey, { x: nextX, y: nextY });
       }
       if (duration > 1) {
         state.burningTiles[key] = duration - 1;
@@ -730,12 +795,12 @@
       if (isBurningTile(state, unit.x, unit.y)) unit.status.burn = Math.max(unit.status.burn, 2);
       if (unit.status.burn > 0) {
         unit.status.burn--;
-        hazardDamage(unit, 2, unit.name + " takes burn damage.", events, null, true);
+        hazardDamage(unit, 2, unit.name + " takes burn damage.", events, { bypassShield: true });
       }
       if (!active(unit)) continue;
 
       const shrineHeal = Terrain.terrainAt(state.map, unit.x, unit.y).heal;
-      if (shrineHeal) healUnit(unit, shrineHeal, events);
+      if (shrineHeal) healUnit(unit, shrineHeal * (MUTATORS[state.mutator]?.shrineMultiplier ?? 1), events);
       for (const id of Object.keys(unit.cooldowns)) {
         unit.cooldowns[id]--;
         if (unit.cooldowns[id] <= 0) delete unit.cooldowns[id];
@@ -844,6 +909,8 @@
     if (!Number.isInteger(state.turnLimit) || state.turnLimit < 1) problems.push("Invalid turn limit.");
     if (![null, "player", "enemy"].includes(state.phase)) problems.push("Invalid phase.");
     if (![null, "victory", "defeat"].includes(state.result)) problems.push("Invalid battle result.");
+    if (state.wave != null && (!Number.isSafeInteger(state.wave) || state.wave < 1)) problems.push("Invalid skirmish wave.");
+    if (state.mutator != null && !Object.hasOwn(MUTATORS, state.mutator)) problems.push("Invalid mutator.");
     const objectiveType = state.objective?.type;
     if (!["rout", "hold", "reach-gate", "protect-banner", "kill-captain", "escape"].includes(objectiveType) ||
         (["hold", "protect-banner"].includes(objectiveType) &&
@@ -906,6 +973,7 @@
   }
 
   const namespace = Object.assign(ashfall.Combat ??= {}, {
+    MUTATORS, rollSkirmishMutator, carrySkirmishHeroes,
     createRng, createBattle, unitAt, inBounds, findPathAStar, computeMovementRange, computeAttackRange, hasLineOfSight, manhattan,
     isFlanking, isBurningTile, forecastAttack, resolveAttack, previewAbility, applyAbility, moveUnit,
     snapshotState, restoreSnapshot, endUnitTurn, startSideTurn, spreadBurningTiles, checkObjective,

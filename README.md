@@ -36,9 +36,11 @@ Choose **Begin Campaign**, select **Emberwake Verge**, and deploy the company. S
 | Toggle enemy threat range | `T` | Click **Threat** |
 | Undo a move | `U` | — |
 | End the company’s turn | `Space` | Click **End Turn** |
+| Cycle enemy animation speed | `F` | Click the speed in the battle top bar |
 | Cancel targeting, pause, or go back | `Esc` | Use the on-screen back and close buttons in menus |
 | Open help or toggle sound | `H` / `M` | Click **Help** or **Sound** where available |
-| Reroll a skirmish | `R` | Click **Reroll** on the result screen |
+| Continue a skirmish after victory | `Enter` | Click **Next Wave** |
+| Start a skirmish at a new seed | `R` | Click **New Skirmish** after defeat |
 | Choose a perk | `1`–`3` on the perk screen | Click a perk card |
 
 ## Systems
@@ -46,14 +48,16 @@ Choose **Begin Campaign**, select **Emberwake Verge**, and deploy the company. S
 - **Two action points per hero.** A move spends one AP and draws from the hero’s movement allowance. Basic attacks cost one AP. Special abilities cost one or two and have individual cooldowns.
 - **Combat forecast.** Inspect hit odds, normal damage range, critical chance, and counterattack risk before committing. Range, sight lines, cover, elevation, armor, and shield affect the outcome.
 - **Intent telegraphs.** A badge above each enemy shows an attack, move, ability, or hold. Dashed arrows and pulsing markers show their targets. Intents update as the board changes.
-- **Threat range.** Press `T` to show where enemies could move and land a basic attack. The red wash and small corner ticks show enemy reach. Brighter red brackets show the selected hero’s attack range.
+- **Threat range.** Press `T` to show where enemies could move and land a basic attack. A faint red wash and small corner ticks show enemy reach beneath the teal movement overlay. Brighter red brackets show the selected hero’s attack range.
 - **Difficulty.** Story reduces enemy health and damage. Standard uses baseline difficulty. Iron increases enemy health, damage, and accuracy. The game remembers your choice across sessions. Battles 5–8 add 1 enemy HP. Battles 9–12 add 2 HP to all enemies and 1 armor to captains and brutes.
 - **Reinforcements.** Enemy waves enter from map edges at the start of turn 3 or 4 in four campaign defenses. Briefings give the arrival turn, and a horn and banner announce the wave.
 - **Terrain.** Forest costs extra movement, provides cover, and blocks sight through it. Hills give a height advantage. Rivers are impassable and bridges provide crossings. Walls block movement and sight, and shrines restore HP at the start of a unit’s turn.
 - **Status.** Burn deals two damage per tick through shield. Stun prevents counters and costs the target its next turn. Mark improves hit and critical odds and gives certain abilities bonus damage. Shield absorbs damage, and Inspired boosts attack and accuracy.
 - **Flanking.** Attack in melee with an ally on the opposite side of the target for a hit bonus. Marks and physical flanks can stack.
+- **Combo callouts.** Gold forecast reasons highlight marks and flanks. Look for **MARKED +N** when a hit deals an ability’s marked bonus and **FLANK!** when a hit uses the flanking bonus. Shoves into fire or a riverbank have their own callouts.
 - **Spreading fire.** At the start of a new round, burning tiles can ignite adjacent plain and forest tiles. Forest catches more readily. Fire can spread across a route you planned to use and can leave ash when it burns out.
 - **Undo.** Press `U` to restore the latest ordinary move, including its AP, movement allowance, and immediate effects. Attacking, casting, or ending the turn clears the undo.
+- **Enemy animation speed.** Press `F` or click the speed to cycle between 1x, 2x, and 4x. The setting is saved in the browser.
 
 ## The Ashfall Company
 
@@ -101,7 +105,19 @@ Campaign progress is saved in the browser. Heroes earn XP for defeating enemies,
 
 ### Skirmish
 
-**Seeded Skirmish** pits all six heroes against seven enemies across a generated river map. Rout the enemy within 30 rounds. Add `?seed=7` to the game URL to replay that layout, or press `R` to advance to the next seed. Skirmishes start with the base roster, use the chosen difficulty, and add 1 HP to enemies, as in battles 5–8.
+**Skirmish** is an endless ladder of seeded battles. The first wave pits the six starting heroes against seven enemies on a generated river map. Rout each wave within 30 rounds, then choose **Next Wave** or **Retreat to Title**. Survivors keep their XP, level, and current HP and recover 30% of their maximum HP, rounded up. Fallen heroes stay down for the rest of the run. Defeat ends the run, and the title screen shows the highest wave reached on this browser.
+
+Skirmish uses the selected difficulty and the campaign’s middle-tier baseline of +1 enemy HP. Each wave after the first adds another 1 maximum HP to each enemy. Enemy damage increases by 1 on waves 3, 6, 9, and every third wave thereafter. From wave 2 onward, the game fills one extra enemy slot per wave from a fixed list of available tiles.
+
+Add `?seed=7` to set the starting seed. Each victory adds the cleared wave number to the current seed for the next battle. Press `R` to start a fresh wave 1 at the next starting seed. Each wave rolls one mutator from its battle seed plus its wave number. The objective banner and result screen show the mutator and its effect.
+
+| Mutator | Effect |
+| --- | --- |
+| Ember Storm | Fire spread chance rises by 20 percentage points on adjacent plain and forest tiles. |
+| Iron Host | Enemies gain 1 armor. |
+| Swift Ash | Enemies gain 1 movement. |
+| Thin Air | All attacks lose 8 percentage points of hit chance and gain 6 percentage points of critical chance. |
+| Generous Shrines | Shrines heal 4 HP instead of 2. |
 
 ## Architecture
 
@@ -135,7 +151,7 @@ node tests/engine-tests.mjs
 node tests/ui-smoke.mjs
 ```
 
-The engine suite covers weighted movement, forecasts and seeded rolls, every hero ability, AI intents, status and terrain changes, all campaign objectives, saves, and progression. It also checks 200 generated layouts, runs AI-versus-AI battles, and fuzzes legal actions. The UI smoke suite checks local assets, script loading, Canvas scenes, keyboard and mouse actions, undo, perk selection, and completing a campaign battle through the UI harness.
+The engine suite covers weighted movement, forecasts and seeded rolls, every hero ability, AI intents, status and terrain changes, campaign objectives, saves, skirmish scaling and mutators, and combo events. It also checks 200 generated layouts, runs AI-versus-AI battles through wave 3, and fuzzes legal actions. The UI smoke suite checks local assets, script loading, Canvas scenes, keyboard and mouse actions, undo, perk selection, enemy animation speed, and completing campaign battles and advancing skirmish waves through the UI harness.
 
 ## Run it
 

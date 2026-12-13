@@ -62,6 +62,7 @@ function runPage(query, devicePixelRatio = 1, storage = new Map()) {
   const noop = () => {};
   const gradient = { addColorStop: noop };
   const labels = [];
+  const labelPaint = [];
   const listeners = new Map();
   const boardPaint = [];
   let callback, now = 1;
@@ -70,12 +71,15 @@ function runPage(query, devicePixelRatio = 1, storage = new Map()) {
     createRadialGradient: () => gradient,
     getTransform: () => ({ a: devicePixelRatio }),
     measureText: text => ({ width: text.length * 8 }),
-    fillText: text => labels.push(text),
+    fillText(text) {
+      labels.push(text);
+      if (/^(Mark|Flank)/.test(text)) labelPaint.push([text, this.fillStyle]);
+    },
     fillRect() {
-      if (["#af382d48", "#52bca34a"].includes(this.fillStyle)) boardPaint.push(this.fillStyle);
+      if (["#af382d24", "#52bca34a"].includes(this.fillStyle)) boardPaint.push(this.fillStyle);
     },
     stroke() {
-      if (["#ff957e", "#ffa381", "#ffd48b"].includes(this.strokeStyle)) boardPaint.push(this.strokeStyle);
+      if (["#e06c6099", "#ff957e", "#ffa381", "#ffd48b"].includes(this.strokeStyle)) boardPaint.push(this.strokeStyle);
     },
   }, {
     get: (target, key) => target[key] ?? noop,
@@ -106,10 +110,11 @@ function runPage(query, devicePixelRatio = 1, storage = new Map()) {
   });
   for (const name of scripts) compiled.get("js/" + name + ".js").runInContext(sandbox);
   return {
-    ...sandbox.__ashfall, sandbox, canvas, labels, storage, boardPaint, status,
+    ...sandbox.__ashfall, sandbox, canvas, labels, labelPaint, storage, boardPaint, status,
     step(ms = 750) {
       now += ms;
       labels.length = 0;
+      labelPaint.length = 0;
       boardPaint.length = 0;
       callback(now);
     },
@@ -141,7 +146,8 @@ for (const [shot, screen] of Object.entries(scenes)) {
     check(badges.length === state.battle.units.filter(unit => unit.side === "enemy" && unit.alive).length,
       "Every cover enemy should display an intent badge.");
     check(state.threatOn && state.threatTiles.size > 0 && labels.includes("Threat"), "Cover stages threat by default.");
-    check(boardPaint[0] === "#af382d48" && ["#52bca34a", "#ff957e", "#ffa381", "#ffd48b"].every(color => boardPaint.includes(color)),
+    check(boardPaint.lastIndexOf("#af382d24") < boardPaint.indexOf("#52bca34a") && boardPaint[0] === "#af382d24" &&
+      ["#e06c6099", "#ff957e", "#ffa381", "#ffd48b"].every(color => boardPaint.includes(color)),
       "The cover draws threat below movement, independent attack corners, and attack and movement intents.");
   }
   if (shot === "campaign") check(state.save.completed.length === 5 && state.mapId === "last-light-causeway", "Campaign scene progress.");
@@ -150,20 +156,23 @@ for (const [shot, screen] of Object.entries(scenes)) {
 }
 const start = runPage("?seed=17");
 check(start.state.screen === "title" && start.state.skirmishSeed === 17 && !start.state.frozen, "Regular seeded title boot.");
-const { state, sandbox, key, click, step, storage } = start;
+const { state, sandbox, key, step, storage } = start;
 const { Combat, EnemyAI } = sandbox.Ashfall;
-function button(action, value) {
-  const match = state.buttons.find(entry => entry.action === action && (value === undefined || entry.value === value));
+function clickButton(page, action, value) {
+  const match = page.state.buttons.find(entry => entry.action === action && (value === undefined || entry.value === value));
   assert.ok(match?.enabled, "Expected an enabled " + action + " button.");
-  click(match.x + match.w / 2, match.y + match.h / 2);
+  page.click(match.x + match.w / 2, match.y + match.h / 2);
 }
 
-function clickTile({ x, y }) {
-  const { width, height } = state.battle.map;
+function clickBoardTile(page, { x, y }) {
+  const { width, height } = page.state.battle.map;
   const size = Math.floor(Math.min(819 / width, 600 / height));
-  click(Math.round(468 - width * size / 2) + (x + .5) * size,
+  page.click(Math.round(468 - width * size / 2) + (x + .5) * size,
     Math.round(445 - height * size / 2) + (y + .5) * size);
 }
+
+const button = (action, value) => clickButton(start, action, value);
+const clickTile = tile => clickBoardTile(start, tile);
 
 key("h");
 check(state.overlay === "help", "H should open the field manual.");
@@ -259,11 +268,132 @@ check(wave.state.battle.turn === 1 && wave.state.threatOn, "Replaying the same b
 
 key("Escape");
 button("skirmish");
-check(state.battleSeed === 17 && state.battle.battleIndex === 6 && !state.threatOn, "Skirmish uses the URL seed and the middle scaling tier.");
+check(state.battleSeed === 17 && state.battle.wave === 1 && state.battle.battleIndex === 6 && !state.threatOn,
+  "Skirmish starts at wave one and uses the URL seed and middle scaling tier.");
 key("r");
 check(state.battleSeed === 18 && state.battle.mapId === "skirmish-18", "Reroll starts a new seeded skirmish.");
 key("m");
 check(state.muted && storage.get("ashfall-banner.muted") === "true", "Mute shortcut persists the preference.");
+
+const ladder = runPage("?seed=17");
+const otherTab = runPage("?seed=17", 1, ladder.storage);
+const ladderCombat = ladder.sandbox.Ashfall.Combat;
+clickButton(ladder, "skirmish");
+const initialMutator = ladderCombat.MUTATORS[ladder.state.battle.mutator];
+check(ladder.labels.includes("SKIRMISH WAVE 1") &&
+  ladder.labels.includes(initialMutator.name + "  ·  " + initialMutator.effect), "The objective banner shows wave one and its mutator.");
+
+function resolveSkirmish(page, result) {
+  const { battle } = page.state;
+  const defeatedSide = result === "victory" ? "enemy" : "player";
+  for (const unit of battle.units.filter(entry => entry.side === defeatedSide)) {
+    Object.assign(unit, { hp: 0, alive: false, ap: 0, moveLeft: 0, counterReady: false });
+  }
+  page.sandbox.Ashfall.Combat.startSideTurn(battle, "enemy");
+  page.step();
+  check(page.state.screen === result, "The skirmish wave should resolve as " + result + ".");
+}
+
+const firstParty = ladder.state.battle.units.filter(unit => unit.side === "player");
+Object.assign(firstParty[0], { hp: 0, alive: false, ap: 0, moveLeft: 0, counterReady: false });
+ladderCombat.gainExperience(firstParty[1], 16);
+firstParty[1].hp = 5;
+resolveSkirmish(ladder, "victory");
+check(ladder.labels.includes("Wave 1 cleared — Next Wave") && ladder.labels.includes("Retreat to Title") &&
+  ladder.labels.includes(initialMutator.name) && ladder.labels.includes(initialMutator.effect),
+  "Victory shows the wave, both run choices, and the mutator.");
+clickButton(ladder, "nextWave");
+const secondParty = ladder.state.battle.units.filter(unit => unit.side === "player");
+check(ladder.state.battle.wave === 2 && ladder.state.battleSeed === 18 &&
+  ladder.state.battle.mutator === ladderCombat.rollSkirmishMutator(18, 2), "Next Wave advances the seed and rolls the new mutator.");
+check(!secondParty[0].alive && ladder.state.selectedId === secondParty[1].id &&
+  secondParty[1].hp === 5 + Math.ceil(firstParty[1].maxHp * .30) && secondParty[1].xp === firstParty[1].xp &&
+  secondParty[1].level === firstParty[1].level, "The roster carries forward and selects a surviving hero.");
+resolveSkirmish(ladder, "victory");
+ladder.key("Enter");
+check(ladder.state.battle.wave === 3 && ladder.state.battleSeed === 20 && ladder.labels.includes("SKIRMISH WAVE 3"),
+  "Enter opens wave three and the wave is visible in the top bar.");
+resolveSkirmish(ladder, "defeat");
+check(ladder.storage.get("ashfall-banner.best-wave") === "3" && ladder.labels.includes("Best wave 3") &&
+  ladder.state.buttons.every(entry => !["nextWave", "retry"].includes(entry.action)), "Defeat records the best wave and ends the run.");
+ladder.key("Enter");
+check(ladder.state.screen === "title" && ladder.labels.includes("Skirmish · Best Wave 3"), "The title button shows the recorded wave.");
+const savedLadder = runPage("?seed=17", 1, ladder.storage);
+check(savedLadder.labels.includes("Skirmish · Best Wave 3"), "The best wave survives a fresh page load.");
+clickButton(savedLadder, "skirmish");
+check(savedLadder.state.battle.wave === 1 && savedLadder.state.battle.units[0].alive, "A new run starts with a fresh roster.");
+resolveSkirmish(savedLadder, "victory");
+clickButton(savedLadder, "leave");
+check(savedLadder.state.screen === "title" && savedLadder.state.bestWave === 3, "Retreat returns to the title and keeps the higher record.");
+clickButton(otherTab, "skirmish");
+resolveSkirmish(otherTab, "defeat");
+check(otherTab.state.bestWave === 3 && otherTab.storage.get("ashfall-banner.best-wave") === "3",
+  "A tab that was open earlier preserves a higher record written by another tab.");
+
+const slowPhase = runPage("?seed=17");
+const fastPhase = runPage("?seed=17");
+clickButton(slowPhase, "skirmish");
+clickButton(fastPhase, "skirmish");
+check(fastPhase.labels.includes("1x"), "The top bar shows the default enemy speed.");
+fastPhase.key("f");
+check(fastPhase.state.enemySpeed === 2 && fastPhase.labels.includes("2x"), "F cycles enemy speed to 2x.");
+clickButton(fastPhase, "speed");
+check(fastPhase.state.enemySpeed === 4 && fastPhase.labels.includes("4x") &&
+  fastPhase.storage.get("ashfall-banner.enemy-speed") === "4", "The speed button cycles to 4x and saves it.");
+const savedSpeed = runPage("?seed=17", 1, fastPhase.storage);
+check(savedSpeed.state.enemySpeed === 4, "Enemy speed survives a fresh page load.");
+slowPhase.key(" ");
+fastPhase.key(" ");
+fastPhase.key("f");
+check(fastPhase.state.enemySpeed === 1, "F wraps 4x back to 1x during the enemy phase.");
+fastPhase.key("f");
+clickButton(fastPhase, "speed");
+const locked = JSON.stringify(fastPhase.state.battle);
+const lockedCursor = fastPhase.state.cursor;
+for (const command of ["ArrowRight", "Enter", "2", "Tab", " ", "r"]) fastPhase.key(command);
+clickBoardTile(fastPhase, { x: 0, y: 0 });
+check(JSON.stringify(fastPhase.state.battle) === locked && fastPhase.state.cursor === lockedCursor &&
+  !fastPhase.state.buttons.find(entry => entry.action === "end").enabled, "Battle inputs remain locked during the fast enemy phase.");
+
+function phaseDuration(page) {
+  for (let elapsed = 40; elapsed <= 10_000; elapsed += 40) {
+    page.step(40);
+    if (page.state.battle.phase === "player") return elapsed;
+  }
+  assert.fail("Enemy phase did not complete.");
+}
+
+const fastDuration = phaseDuration(fastPhase);
+const slowDuration = phaseDuration(slowPhase);
+check(fastDuration < slowDuration / 2 && fastPhase.state.enemy === null && fastPhase.state.motions.size === 0,
+  "The 4x phase completes its animations in substantially less time.");
+check(JSON.stringify(fastPhase.state.battle) === JSON.stringify(slowPhase.state.battle),
+  "The phase has the same combat outcome at both speeds.");
+
+const callout = runPage("?seed=1");
+callout.key("Enter");
+callout.key("Enter");
+const calloutBattle = callout.state.battle;
+const [striker, flanker] = calloutBattle.units;
+const marked = calloutBattle.units.find(unit => unit.side === "enemy");
+Object.assign(marked, { x: 2, y: 3, hp: 28, maxHp: 28 });
+marked.status.mark = 2;
+Object.assign(flanker, { x: 3, y: 3 });
+clickBoardTile(callout, striker);
+callout.key("2");
+callout.key("ArrowRight");
+check(["Mark +15%", "Flank +14%", "Marked target +3 damage"].every(reason =>
+  callout.labelPaint.some(([label, color]) => label === reason && color === "#f2c77d")),
+  "The combat forecast paints mark and flank reasons gold.");
+callout.key("Enter");
+check(callout.labels.includes("MARKED +3") && callout.labels.includes("FLANK!"), "A combined attack renders both callouts.");
+callout.step();
+flanker.x = 4;
+calloutBattle.burningTiles["3,3"] = 3;
+calloutBattle.rngState = 1;
+callout.key("4");
+clickBoardTile(callout, marked);
+check(callout.labels.includes("INTO THE FIRE!"), "Pushing an enemy into fire renders the hazard callout.");
 
 const difficulty = runPage("?seed=17");
 check(difficulty.state.difficulty === "standard", "The title starts on Standard.");
